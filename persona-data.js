@@ -1022,6 +1022,10 @@ export function normalizeStructuredResult(payload, options, currentUserName, com
         Object.entries(rawProfile).filter(([key]) => selectedLabels.has(key)),
     );
     if (!Object.keys(profile).length) profile = rawProfile;
+    if (options.creationTemplate) {
+        profile = Object.fromEntries([...selectedLabels].filter(key => Object.hasOwn(rawProfile, key)).map(key => [key, rawProfile[key]]));
+        if (!Object.keys(profile).length) throw new Error('模型返回的人设没有匹配模板栏目');
+    }
     removeNameFields(profile);
 
     const identity = profile.基本身份;
@@ -1069,6 +1073,7 @@ export function normalizeStructuredResult(payload, options, currentUserName, com
             targetLength: resolveTargetLength(options.lengthPreset, options.targetLength),
             fixedName: options.fixedName,
             sectionIds: options.sections.map(section => section.id),
+            customLayout: Boolean(options.creationTemplate),
         },
         createdAt: new Date().toISOString(),
     };
@@ -1201,6 +1206,9 @@ export function renderStructuredResult(structuredResult, candidateIndex, format)
     const identity = profile.基本身份 && typeof profile.基本身份 === 'object'
         ? { 姓名: candidate.name, 别名: candidate.aliases || [], ...profile.基本身份 }
         : { 姓名: candidate.name, 别名: candidate.aliases || [] };
+    if (structuredResult.options?.customLayout) {
+        return ['姓名：' + candidate.name, ...Object.entries(profile).map(([label, value]) => '【' + label + '】\n\n' + renderNaturalValue(value, 0))].join('\n\n');
+    }
     blocks.push('【基本身份】\n\n' + renderNaturalValue(identity, 0));
 
     for (const [label, value] of Object.entries(profile)) {

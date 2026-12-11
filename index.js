@@ -66,7 +66,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.10.11';
+const VERSION = '0.11.0';
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
 const WORLD_ENTRY_PAGE_SIZE = 120;
@@ -114,6 +114,13 @@ function notify(type, message) {
         return;
     }
     console[type === 'error' ? 'error' : 'log'](`[${DISPLAY_NAME}] ${message}`);
+}
+
+function templateSections(text) {
+    const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const headings = lines.filter(s => /^#{1,6}\s/.test(s));
+    const labels = (headings.length ? headings : lines).map(s => s.replace(/^(?:#{1,6}\s+|[-*]\s+)/, '').split(/[：:]/)[0].trim()).filter(Boolean);
+    return [...new Set(labels)].map((label, i) => ({ label, id: 'template-' + i }));
 }
 
 function normalizeArray(value) {
@@ -880,6 +887,12 @@ function createStaticUi() {
                             <button class="pf-mini-button" type="button" data-preset="story">剧情丰富</button>
                             <button class="pf-mini-button" type="button" data-preset="custom">自定义</button>
                         </div>
+                        <details><summary>导入创作模板</summary>
+                            <label>模板文件 <input id="pf-template-file" type="file" accept=".txt,.md"></label>
+                            <textarea id="pf-template-text" placeholder="每行一个栏目，可写「栏目：要求」，或使用 Markdown 标题"></textarea>
+                            <label><input id="pf-template-on" type="checkbox">使用此模板代替勾选栏目</label>
+                            <p id="pf-template-preview"></p>
+                        </details>
                         <div class="pf-custom-preset-manager">
                             <div class="pf-custom-preset-row">
                                 <input id="pf-custom-preset-name" class="pf-compact-control" type="text" maxlength="60" autocomplete="off" placeholder="给当前勾选组合起个名字">
@@ -958,6 +971,9 @@ function createStaticUi() {
                             <p id="pf-result-meta" aria-live="polite">生成完成后可直接一键复制。</p>
                         </div>
                         <button type="button" class="pf-copy-button" id="pf-copy" disabled>⧉ 一键复制</button>
+                        <label>新 U 头像（可选）<input id="pf-persona-avatar" type="file" accept="image/png,image/jpeg,image/webp"></label>
+                        <img hidden width="48" height="48" alt="头像预览" id="pf-avatar-preview">
+                        <button type="button" class="pf-mini-button" id="pf-save-persona">保存为新 U</button>
                     </div>
                     <div class="pf-candidate-panel" id="pf-candidate-panel" hidden>
                         <div class="pf-candidate-head">
@@ -1584,6 +1600,72 @@ function syncControlsFromSettings() {
 
 function bindUiEvents() {
     const root = state.overlay;
+    const template = root.querySelector('#pf-template-text');
+    const enabled = root.querySelector('#pf-template-on');
+    template.value = ensureSettings().creationTemplate || '';
+    enabled.checked = Boolean(ensureSettings().useCreationTemplate);
+    const previewTemplate = () => {
+        root.querySelector('#pf-template-preview').textContent = templateSections(template.value).map(s => s.label).join(' · ');
+    };
+    function rememberTemplate() {
+        Object.assign(ensureSettings(), { creationTemplate: template.value, useCreationTemplate: enabled.checked });
+        saveSettings();
+        previewTemplate();
+    }
+    previewTemplate();
+    template.oninput = rememberTemplate;
+    enabled.onchange = rememberTemplate;
+    root.querySelector('#pf-template-file').onchange = async event => {
+        const file = event.target.files[0];
+        if (!file) return;
+        try {
+            template.value = await file.text();
+            enabled.checked = true;
+            rememberTemplate();
+        } catch { notify('error', '无法读取模板文件'); }
+    };
+    const avatar = root.querySelector('#pf-persona-avatar');
+    const preview = root.querySelector('#pf-avatar-preview');
+    avatar.onchange = () => {
+        if (preview.src) URL.revokeObjectURL(preview.src);
+        preview.hidden = !avatar.files.length;
+        if (!preview.hidden) preview.src = URL.createObjectURL(avatar.files[0]);
+    };
+    let saved;
+    root.querySelector('#pf-save-persona').onclick = async event => {
+        const result = state.structuredResult;
+        if (!result || state.generating) return notify('warning', '请先完成生成');
+        const index = state.selectedCandidateIndex;
+        const name = result.candidates[index]?.name;
+        if (!name) return notify('warning', '请先选择候选姓名');
+        const file = avatar.files[0];
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            const ctx = getContext();
+            const settings = ctx.powerUserSettings;
+            if (!settings || !ctx.saveSettingsDebounced) throw new Error('当前酒馆无法保存 Persona 设置');
+            if (!saved || saved.result !== result || saved.index !== index || saved.file !== file) {
+                const body = new FormData();
+                const fallback = file ? null : await fetch(FAB_ICON_URL);
+                if (fallback && !fallback.ok) throw new Error('默认头像读取失败');
+                body.append('avatar', file || await fallback.blob(), file?.name || 'avatar.png');
+                const response = await fetch('/api/avatars/upload', { method: 'POST', headers: ctx.getRequestHeaders({ omitContentType: true }), body });
+                if (!response.ok) throw new Error('头像上传失败 HTTP ' + response.status);
+                const { path } = await response.json();
+                if (!path) throw new Error('酒馆未返回头像标识');
+                saved = { result, index, file, path };
+            }
+            const description = renderStructuredResult(result, index, 'natural');
+            (settings.personas ??= {})[saved.path] = name;
+            (settings.persona_descriptions ??= {})[saved.path] = { description, position: 0, depth: 2, role: 0, lorebook: '' };
+            await ctx.saveSettingsDebounced();
+            const { getUserAvatars } = await import('../../../personas.js');
+            await getUserAvatars(true, saved.path);
+            notify('success', '已保存新 U：' + name);
+        } catch (error) { notify('error', error.message); }
+        finally { button.disabled = false; }
+    };
     root.querySelector('#pf-close')?.addEventListener('click', closePanel);
     root.addEventListener('pointerdown', event => {
         if (event.target === root) closePanel();
@@ -2829,7 +2911,10 @@ function collectGenerationOptions() {
     const streamOutput = Boolean(root.querySelector('#pf-stream-output')?.checked);
     const greetingToggle = root.querySelector('#pf-reference-greeting');
     const referenceGreeting = Boolean(greetingToggle?.checked && !greetingToggle.disabled);
-    const sections = getSelectedSections(getCurrentSectionSelection());
+    const sections = root.querySelector('#pf-template-on').checked
+        ? templateSections(root.querySelector('#pf-template-text').value)
+        : getSelectedSections(getCurrentSectionSelection());
+    if (!sections.length) throw new Error('请先填写模板栏目');
     const randomId = globalThis.crypto?.randomUUID?.() || String(Date.now()) + '-' + String(Math.random());
 
     if (mode === 'refine') {
@@ -3399,6 +3484,10 @@ async function generatePersona() {
     try {
         await refreshContextUi(false);
         const options = collectGenerationOptions();
+        if (ensureSettings().useCreationTemplate) {
+            options.creationTemplate = ensureSettings().creationTemplate;
+            options.directionText += '\n按以下模板的栏目顺序和各栏要求写作：\n' + options.creationTemplate;
+        }
         const characterContext = collectCharacterContext();
         const characterName = getCharacterName(getCurrentCharacter(ctx));
         const openingGreeting = options.referenceGreeting ? collectOpeningGreeting() : '';
