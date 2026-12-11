@@ -190,3 +190,4 @@ assert.match(indexSource, /throw new Error\(`\$\{source\} · \$\{detail\}`\)/);
 assert.doesNotMatch(indexSource, /renderCurrentResultProgressively/);
 
 console.log('index wiring ok');
+assert.match(indexSource, /const format = ensureSettings\(\)\.lastOutputFormat \|\| 'natural';[^]*?const description = renderStructuredResult\(result, index, format\)/);

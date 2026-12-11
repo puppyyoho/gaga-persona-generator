@@ -66,7 +66,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.11.1';
+const VERSION = '0.11.2';
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
 const WORLD_ENTRY_PAGE_SIZE = 120;
@@ -1645,6 +1645,7 @@ function bindUiEvents() {
         const name = result.candidates[index]?.name;
         if (!name) return notify('warning', '请先选择候选姓名');
         const file = avatar.files[0];
+        const format = ensureSettings().lastOutputFormat || 'natural';
         const button = event.currentTarget;
         button.disabled = true;
         try {
@@ -1662,7 +1663,7 @@ function bindUiEvents() {
                 if (!path) throw new Error('酒馆未返回头像标识');
                 saved = { result, index, file, path };
             }
-            const description = renderStructuredResult(result, index, 'natural');
+            const description = renderStructuredResult(result, index, format);
             (settings.personas ??= {})[saved.path] = name;
             (settings.persona_descriptions ??= {})[saved.path] = { description, position: 0, depth: 2, role: 0, lorebook: '' };
             await ctx.saveSettingsDebounced();
