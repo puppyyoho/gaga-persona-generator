@@ -66,7 +66,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.11.5';
+const VERSION = '0.11.6';
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
 const WORLD_ENTRY_PAGE_SIZE = 120;
@@ -1042,6 +1042,8 @@ function createStaticUi() {
         </section>
     `;
 
+    // Keep the picker outside the scrolling modal so host themes cannot clip it.
+    overlay.appendChild(overlay.querySelector('#pf-entry-picker'));
     document.body.appendChild(overlay);
     state.overlay = overlay;
     state.panel = overlay.querySelector('.pf-modal');
@@ -2811,13 +2813,20 @@ async function openWorldEntryPicker() {
         button.classList.toggle('is-active', button.dataset.entryFilter === 'all');
     });
     picker.hidden = false;
+    picker.classList.remove('pf-filters-open');
+    state.overlay.querySelector('#pf-filter-toggle').setAttribute('aria-expanded', 'false');
+    state.panel.inert = true;
+    picker.querySelector('#pf-close-entry-picker').focus({ preventScroll: true });
     renderWorldEntryPicker();
     await loadWorldEntryCatalog({ force: true });
 }
 
 function closeWorldEntryPicker() {
     const picker = state.overlay?.querySelector('#pf-entry-picker');
+    const wasOpen = picker && !picker.hidden;
     if (picker) picker.hidden = true;
+    if (state.panel) state.panel.inert = false;
+    if (wasOpen) state.overlay.querySelector('#pf-open-entry-picker')?.focus({ preventScroll: true });
     updateWorldEntrySelectionSummary();
 }
 

@@ -2008,3 +2008,47 @@ html.pf-modal-open body {
     .pf-context-line { display: none; }
     .pf-header { padding-block: 6px; }
 }
+
+/* The picker is a sibling of the main modal, outside its scroll/clipping area. */
+@media (max-width: 760px), (any-pointer: coarse) and (max-height: 600px) {
+    #pf-overlay > #pf-entry-picker {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        align-items: stretch;
+        box-sizing: border-box;
+    }
+    #pf-entry-picker > .pf-entry-picker-panel {
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        max-height: none;
+        min-height: 0;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        display: flex;
+        flex-direction: column;
+    }
+    #pf-entry-picker .pf-entry-picker-head,
+    #pf-entry-picker .pf-entry-picker-footer { flex: 0 0 auto; }
+    #pf-entry-picker .pf-entry-picker-head > div { min-width: 0; }
+    #pf-entry-picker .pf-entry-picker-head .pf-icon-button { flex-shrink: 0; }
+    #pf-entry-picker .pf-entry-picker-controls[hidden],
+    #pf-entry-picker:not(.pf-filters-open) .pf-entry-picker-controls { display: none; }
+    #pf-entry-picker .pf-entry-picker-controls {
+        flex: 0 1 auto;
+        max-height: 30dvh;
+        overflow: auto;
+    }
+    #pf-entry-picker .pf-entry-picker-list {
+        flex: 1 1 0;
+        min-height: 0;
+        max-height: none;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+    #pf-entry-picker .pf-filter-toggle { display: inline-flex; }
+}
