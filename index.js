@@ -66,7 +66,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.11.3';
+const VERSION = '0.11.4';
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
 const WORLD_ENTRY_PAGE_SIZE = 120;
@@ -676,8 +676,17 @@ function createStaticUi() {
                 <button class="pf-icon-button" id="pf-close" type="button" aria-label="关闭"><span class="pf-close-glyph" aria-hidden="true"></span></button>
             </header>
 
+            <nav class="pf-section-nav" aria-label="生成器分区">
+                <button type="button" data-pf-jump="pf-source">资料</button>
+                <button type="button" data-pf-jump="pf-work">创作</button>
+                <button type="button" data-pf-jump="pf-template-area">模板</button>
+                <button type="button" data-pf-jump="pf-content-details">栏目</button>
+                <button type="button" data-pf-jump="pf-result-card">结果</button>
+            </nav>
             <div class="pf-scroll">
+                <div class="pf-source-layout" id="pf-source" tabindex="-1">
                 <section class="pf-card pf-status-card">
+                    <h3>角色与世界书</h3>
                     <div class="pf-compat-note" id="pf-compat-note" hidden></div>
                     <div class="pf-status-grid">
                         <div>
@@ -704,6 +713,24 @@ function createStaticUi() {
                             <button class="pf-mini-button" type="button" id="pf-open-entry-picker">选择条目</button>
                         </div>
                     </div>
+                <details class="pf-details pf-book-scope" id="pf-book-details">
+                    <summary>
+                        <span>世界书范围</span>
+                        <small id="pf-book-count">0 个已选</small>
+                    </summary>
+                    <div class="pf-detail-body">
+                        <p class="pf-muted">默认勾选当前真正启用或绑定的世界书，并完整读取其中已启用且有正文的条目；也可以进一步自选条目。插件不自行截断内容，也不会读取当前聊天正文。</p>
+                        <div class="pf-book-toolbar">
+                            <button class="pf-mini-button" type="button" id="pf-select-active">只选当前启用</button>
+                            <button class="pf-mini-button" type="button" id="pf-select-all">全选</button>
+                            <button class="pf-mini-button" type="button" id="pf-select-none">清空</button>
+                            <button class="pf-mini-button" type="button" id="pf-refresh">刷新识别</button>
+                        </div>
+                        <div id="pf-book-list" class="pf-book-list"></div>
+                        <div class="pf-inline-note" id="pf-embedded-note" hidden>✓ 当前角色卡还包含内嵌 Character Book，将自动读取。</div>
+                        <div class="pf-inline-note" id="pf-persona-book-note" hidden>检测到当前 Persona 绑定的世界书，默认不勾选，避免沿用当前 User 身份。</div>
+                    </div>
+                </details>
                 </section>
 
                 <section class="pf-card pf-api-card">
@@ -756,7 +783,9 @@ function createStaticUi() {
                     </div>
                 </section>
 
-                <section class="pf-card">
+                </div>
+
+                <section class="pf-card" id="pf-work" tabindex="-1">
                     <div class="pf-section-head">
                         <div>
                             <h3>工作方式</h3>
@@ -873,7 +902,21 @@ function createStaticUi() {
                     </div>
                 </section>
 
-                <section class="pf-card pf-content-card" id="pf-content-details">
+                <section class="pf-card pf-template-area" id="pf-template-area" tabindex="-1">
+                    <div class="pf-section-head"><h3>创作模板</h3></div>
+                    <div class="pf-template-tools">
+                        <label class="pf-mini-button pf-template-upload">导入模板文件<input id="pf-template-file" type="file" accept=".txt,.md" aria-label="导入 TXT 或 Markdown 模板"></label>
+                        <span class="pf-label-mini">TXT / Markdown</span>
+                    </div>
+                    <label class="pf-field">
+                        <span>模板内容</span>
+                        <textarea id="pf-template-text" rows="4" placeholder="每行一个栏目，例如「生活习惯：写出一个具体的小动作」"></textarea>
+                    </label>
+                    <label class="pf-template-choice"><input id="pf-template-on" type="checkbox">使用此模板代替勾选栏目</label>
+                    <p id="pf-template-preview" aria-live="polite"></p>
+                </section>
+
+                <section class="pf-card pf-content-card" id="pf-content-details" tabindex="-1">
                     <div class="pf-section-head pf-content-head">
                         <div>
                             <h3 id="pf-content-title">生成内容（可勾选）</h3>
@@ -888,47 +931,24 @@ function createStaticUi() {
                             <button class="pf-mini-button" type="button" data-preset="story">剧情丰富</button>
                             <button class="pf-mini-button" type="button" data-preset="custom">自定义</button>
                         </div>
-                        <details><summary>导入创作模板</summary>
-                            <label>模板文件 <input id="pf-template-file" type="file" accept=".txt,.md"></label>
-                            <textarea id="pf-template-text" placeholder="每行一个栏目，可写「栏目：要求」，或使用 Markdown 标题"></textarea>
-                            <label><input id="pf-template-on" type="checkbox">使用此模板代替勾选栏目</label>
-                            <p id="pf-template-preview"></p>
-                        </details>
                         <div class="pf-custom-preset-manager">
                             <div class="pf-custom-preset-row">
                                 <input id="pf-custom-preset-name" class="pf-compact-control" type="text" maxlength="60" autocomplete="off" placeholder="给当前勾选组合起个名字">
                                 <button class="pf-mini-button" type="button" id="pf-save-custom-preset">＋ 保存当前勾选</button>
                             </div>
                             <div class="pf-custom-preset-row">
-                                <select id="pf-custom-preset-select" class="pf-compact-control" aria-label="已保存的自定义模板">
-                                    <option value="">选择已保存模板</option>
+                                <select id="pf-custom-preset-select" class="pf-compact-control" aria-label="已保存的栏目组合">
+                                    <option value="">选择已保存组合</option>
                                 </select>
-                                <button class="pf-mini-button pf-delete-preset" type="button" id="pf-delete-custom-preset" disabled>删除模板</button>
+                                <button class="pf-mini-button pf-delete-preset" type="button" id="pf-delete-custom-preset" disabled>删除组合</button>
                             </div>
-                            <p class="pf-custom-preset-help">模板只保存栏目勾选组合，不会修改性别、种族、篇幅或其他生成条件。</p>
+                            <p class="pf-custom-preset-help">保存常用栏目组合，下次可直接套用。</p>
                         </div>
                         <div id="pf-section-groups" class="pf-section-groups"></div>
                     </div>
                 </section>
 
-                <details class="pf-card pf-details" id="pf-book-details">
-                    <summary>
-                        <span>世界书范围</span>
-                        <small id="pf-book-count">0 个已选</small>
-                    </summary>
-                    <div class="pf-detail-body">
-                        <p class="pf-muted">默认勾选当前真正启用或绑定的世界书，并完整读取其中已启用且有正文的条目；也可以进一步自选条目。插件不自行截断内容，也不会读取当前聊天正文。</p>
-                        <div class="pf-book-toolbar">
-                            <button class="pf-mini-button" type="button" id="pf-select-active">只选当前启用</button>
-                            <button class="pf-mini-button" type="button" id="pf-select-all">全选</button>
-                            <button class="pf-mini-button" type="button" id="pf-select-none">清空</button>
-                            <button class="pf-mini-button" type="button" id="pf-refresh">刷新识别</button>
-                        </div>
-                        <div id="pf-book-list" class="pf-book-list"></div>
-                        <div class="pf-inline-note" id="pf-embedded-note" hidden>✓ 当前角色卡还包含内嵌 Character Book，将自动读取。</div>
-                        <div class="pf-inline-note" id="pf-persona-book-note" hidden>检测到当前 Persona 绑定的世界书，默认不勾选，避免沿用当前 User 身份。</div>
-                    </div>
-                </details>
+
 
                 <div class="pf-entry-picker" id="pf-entry-picker" role="dialog" aria-modal="true" aria-labelledby="pf-entry-picker-title" hidden>
                     <section class="pf-entry-picker-panel">
@@ -966,7 +986,7 @@ function createStaticUi() {
                     </section>
                 </div>
 
-                <section class="pf-card pf-result-card" id="pf-result-card">
+                <section class="pf-card pf-result-card" id="pf-result-card" tabindex="-1">
                     <div class="pf-section-head pf-result-head">
                         <div>
                             <h3>生成结果</h3>
@@ -1427,7 +1447,7 @@ function renderCustomSectionPresets(selectedId = '') {
 
     const placeholder = document.createElement('option');
     placeholder.value = '';
-    placeholder.textContent = presets.length ? '选择已保存模板' : '还没有保存模板';
+    placeholder.textContent = presets.length ? '选择已保存组合' : '还没有保存组合';
     select.appendChild(placeholder);
     for (const preset of presets) {
         const option = document.createElement('option');
@@ -1460,7 +1480,7 @@ function applyCustomSectionPreset(presetId) {
     if (nameInput) nameInput.value = preset.name;
     renderCustomSectionPresets(preset.id);
     saveSettings();
-    notify('success', `已应用自定义模板“${preset.name}”。`);
+    notify('success', `已应用栏目组合“${preset.name}”。`);
 }
 
 function saveCustomSectionPreset() {
@@ -1480,11 +1500,11 @@ function saveCustomSectionPreset() {
         existing.name = name;
         existing.sectionIds = sectionIds;
         selectedId = existing.id;
-        notify('success', `已更新自定义模板“${name}”。`);
+        notify('success', `已更新栏目组合“${name}”。`);
     } else {
         selectedId = globalThis.crypto?.randomUUID?.() || `custom-${Date.now()}`;
         settings.customSectionPresets.push({ id: selectedId, name, sectionIds });
-        notify('success', `已保存自定义模板“${name}”。`);
+        notify('success', `已保存栏目组合“${name}”。`);
     }
     settings.customSectionPresets = normalizeCustomSectionPresets(settings.customSectionPresets);
     renderCustomSectionPresets(selectedId);
@@ -1500,9 +1520,9 @@ async function deleteCustomSectionPreset() {
     let confirmed = true;
     const popupShow = getContext().Popup?.show;
     if (typeof popupShow?.confirm === 'function') {
-        confirmed = Boolean(await popupShow.confirm('删除自定义模板', `确定删除“${preset.name}”吗？`));
+        confirmed = Boolean(await popupShow.confirm('删除栏目组合', `确定删除“${preset.name}”吗？`));
     } else if (typeof globalThis.confirm === 'function') {
-        confirmed = globalThis.confirm(`确定删除自定义模板“${preset.name}”吗？`);
+        confirmed = globalThis.confirm(`确定删除栏目组合“${preset.name}”吗？`);
     }
     if (!confirmed) return;
 
@@ -1511,7 +1531,7 @@ async function deleteCustomSectionPreset() {
     if (nameInput?.value === preset.name) nameInput.value = '';
     renderCustomSectionPresets();
     saveSettings();
-    notify('success', `已删除自定义模板“${preset.name}”。`);
+    notify('success', `已删除栏目组合“${preset.name}”。`);
 }
 
 function updateSpeciesDetailVisibility() {
@@ -1828,7 +1848,7 @@ function bindUiEvents() {
     root.querySelector('#pf-delete-custom-preset')?.addEventListener('click', () => {
         deleteCustomSectionPreset().catch(error => {
             console.error(`[${DISPLAY_NAME}] Could not delete custom section preset.`, error);
-            notify('error', '删除自定义模板失败。');
+            notify('error', '删除栏目组合失败。');
         });
     });
     root.querySelectorAll('[data-format]').forEach(button => {
@@ -1843,6 +1863,13 @@ function bindUiEvents() {
     root.querySelector('#pf-regenerate')?.addEventListener('click', generatePersona);
     root.querySelector('#pf-reroll-names')?.addEventListener('click', rerollNames);
     root.querySelector('#pf-cancel')?.addEventListener('click', cancelGeneration);
+    root.querySelector('.pf-section-nav').addEventListener('click', event => {
+        const button = event.target.closest('[data-pf-jump]');
+        if (!button) return;
+        const section = document.getElementById(button.dataset.pfJump);
+        section.scrollIntoView({ block: 'start' });
+        section.focus({ preventScroll: true });
+    });
     root.querySelector('#pf-jump-content')?.addEventListener('click', () => {
         const content = root.querySelector('#pf-content-details');
         content?.scrollIntoView({ behavior: 'smooth', block: 'start' });
