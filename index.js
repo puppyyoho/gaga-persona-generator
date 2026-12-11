@@ -66,7 +66,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.11.2';
+const VERSION = '0.11.3';
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
 const WORLD_ENTRY_PAGE_SIZE = 120;
@@ -973,10 +973,9 @@ function createStaticUi() {
                             <p id="pf-result-meta" aria-live="polite">生成完成后可直接一键复制。</p>
                         </div>
                         <button type="button" class="pf-copy-button" id="pf-copy" disabled>⧉ 一键复制</button>
-                        <label>新 U 头像（可选）<input id="pf-persona-avatar" type="file" accept="image/png,image/jpeg,image/webp"></label>
-                        <img hidden width="48" height="48" alt="头像预览" id="pf-avatar-preview">
-                        <button type="button" class="pf-mini-button" id="pf-save-persona">保存为新 U</button>
                     </div>
+                    <div class="pf-result-layout">
+                    <div class="pf-result-reading">
                     <div class="pf-candidate-panel" id="pf-candidate-panel" hidden>
                         <div class="pf-candidate-head">
                             <span class="pf-label-mini">候选姓名</span>
@@ -1001,6 +1000,17 @@ function createStaticUi() {
                     <div class="pf-empty" id="pf-empty">还没有生成内容。</div>
                     <pre class="pf-result" id="pf-result" tabindex="0" aria-live="off" hidden></pre>
                     <div class="pf-comparison" id="pf-comparison" tabindex="0" hidden></div>
+                    </div>
+                    <aside class="pf-persona-save" aria-label="新 U 设置">
+                        <h3>新 U 设置</h3>
+                        <div class="pf-avatar-row">
+                            <img width="48" height="48" alt="新 U 头像预览" id="pf-avatar-preview" src="${FAB_ICON_URL}">
+                            <label class="pf-mini-button pf-avatar-upload">更换头像<input id="pf-persona-avatar" type="file" accept="image/png,image/jpeg,image/webp"></label>
+                        </div>
+                        <small id="pf-save-summary"></small>
+                        <button type="button" class="pf-primary-button" id="pf-save-persona">保存为新 U</button>
+                    </aside>
+                    </div>
                 </section>
             </div>
 
@@ -1633,9 +1643,8 @@ function bindUiEvents() {
     const avatar = root.querySelector('#pf-persona-avatar');
     const preview = root.querySelector('#pf-avatar-preview');
     avatar.onchange = () => {
-        if (preview.src) URL.revokeObjectURL(preview.src);
-        preview.hidden = !avatar.files.length;
-        if (!preview.hidden) preview.src = URL.createObjectURL(avatar.files[0]);
+        if (preview.src.startsWith('blob:')) URL.revokeObjectURL(preview.src);
+        preview.src = avatar.files.length ? URL.createObjectURL(avatar.files[0]) : FAB_ICON_URL;
     };
     let saved;
     root.querySelector('#pf-save-persona').onclick = async event => {
@@ -3962,6 +3971,10 @@ function renderCurrentResult(meta = '生成完成，可切换姓名和输出格�
     if (!state.structuredResult) return;
     const format = ensureSettings().lastOutputFormat || 'natural';
     const text = renderStructuredResult(state.structuredResult, state.selectedCandidateIndex, format);
+    const name = state.structuredResult.candidates?.[state.selectedCandidateIndex]?.name;
+    state.overlay.querySelector('#pf-save-summary').textContent = name
+        ? name + ' · ' + (format === 'yaml' ? 'YAML' : '自然语言')
+        : '';
     renderCandidateButtons();
     setResult(text, meta);
     updateResultView();
