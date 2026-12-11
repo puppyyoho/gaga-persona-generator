@@ -66,7 +66,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.11.0';
+const VERSION = '0.11.1';
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
 const WORLD_ENTRY_PAGE_SIZE = 120;
@@ -322,6 +322,7 @@ function ensureSettings() {
         sectionSelection: createDefaultSectionSelection(),
         customSectionPresets: [],
         worldEntrySelections: {},
+        pausedWorldSources: [],
         apiMode: 'tavern',
         independentApi: normalizeIndependentApiSettings(),
     };
@@ -938,8 +939,9 @@ function createStaticUi() {
                                 <p id="pf-entry-picker-meta">正在读取所选世界书…</p>
                             </div>
                             <button class="pf-icon-button" id="pf-close-entry-picker" type="button" aria-label="关闭条目选择"><span class="pf-close-glyph" aria-hidden="true"></span></button>
+                            <button type="button" class="pf-mini-button pf-filter-toggle" id="pf-filter-toggle" aria-expanded="false" aria-controls="pf-entry-controls">筛选</button>
                         </header>
-                        <div class="pf-entry-picker-controls">
+                        <div class="pf-entry-picker-controls" id="pf-entry-controls">
                             <input class="pf-compact-control" id="pf-entry-search" type="search" autocomplete="off" placeholder="搜索标题、关键词或正文">
                             <select class="pf-compact-control" id="pf-entry-book-filter" aria-label="按世界书筛选">
                                 <option value="all">全部所选世界书</option>
@@ -1600,6 +1602,10 @@ function syncControlsFromSettings() {
 
 function bindUiEvents() {
     const root = state.overlay;
+    root.querySelector('#pf-filter-toggle').onclick = event => {
+        const open = root.querySelector('#pf-entry-picker').classList.toggle('pf-filters-open');
+        event.currentTarget.setAttribute('aria-expanded', String(open));
+    };
     const template = root.querySelector('#pf-template-text');
     const enabled = root.querySelector('#pf-template-on');
     template.value = ensureSettings().creationTemplate || '';
@@ -1895,6 +1901,7 @@ function bindUiEvents() {
     root.querySelector('#pf-entry-select-constant')?.addEventListener('click', () => {
         for (const source of state.worldEntryCatalog.values()) {
             if (state.worldEntryBookFilter !== 'all' && source.key !== state.worldEntryBookFilter) continue;
+            if (ensureSettings().pausedWorldSources.includes(source.key)) continue;
             const selected = new Set(
                 source.entries.filter(entry => entry.constant).map(entry => String(entry.entryId)),
             );
@@ -1911,6 +1918,7 @@ function bindUiEvents() {
         const settings = ensureSettings();
         const selections = getWorldEntrySelections();
         for (const source of state.worldEntryCatalog.values()) delete selections[source.key];
+        settings.pausedWorldSources = settings.pausedWorldSources.filter(key => !state.worldEntryCatalog.has(key));
         settings.worldEntrySelections = normalizeWorldEntrySelections(selections);
         saveSettings();
         renderWorldEntryPicker();
@@ -1921,8 +1929,19 @@ function bindUiEvents() {
         if (!button) return;
         const source = state.worldEntryCatalog.get(button.dataset.sourceKey);
         if (!source) return;
-        setWorldEntrySourceMode(source, button.dataset.entrySourceMode);
+        if (button.dataset.entrySourceMode === 'pause') {
+            const settings = ensureSettings();
+            const paused = new Set(settings.pausedWorldSources);
+            if (paused.has(source.key)) paused.delete(source.key);
+            else paused.add(source.key);
+            settings.pausedWorldSources = [...paused];
+            saveSettings();
+        } else {
+            setWorldEntrySourceMode(source, button.dataset.entrySourceMode);
+        }
+        const top = event.currentTarget.scrollTop;
         renderWorldEntryPicker();
+        event.currentTarget.scrollTop = top;
         updateWorldEntrySelectionSummary();
     });
     root.querySelector('#pf-entry-picker-list')?.addEventListener('change', event => {
@@ -1934,7 +1953,20 @@ function bindUiEvents() {
         if (checkbox.checked) selected.add(checkbox.dataset.entryId);
         else selected.delete(checkbox.dataset.entryId);
         setWorldEntrySelection(source, selected);
-        renderWorldEntryPicker();
+        const list = event.currentTarget;
+        if (state.worldEntryFilter === 'selected') {
+            const top = list.scrollTop;
+            renderWorldEntryPicker();
+            list.scrollTop = top;
+        } else {
+            const group = checkbox.closest('.pf-entry-source');
+            group.querySelector('.pf-entry-source-head small').textContent = selected.size + '/' + source.entries.length + ' 条';
+            const mode = getWorldEntrySelections()[source.key]?.mode || WORLD_ENTRY_MODE_ALL;
+            group.querySelectorAll('[data-entry-source-mode]').forEach(b => b.classList.toggle('is-active', b.dataset.entrySourceMode === mode));
+            const meta = root.querySelector('#pf-entry-picker-meta');
+            const count = [...state.worldEntryCatalog.values()].reduce((n, s) => n + selectedEntryIdsForSource(s).size, 0);
+            meta.textContent = meta.textContent.replace(/^已选 \d+\//, '已选 ' + count + '/');
+        }
         updateWorldEntrySelectionSummary();
     });
     root.querySelector('#pf-entry-load-more')?.addEventListener('click', () => {
@@ -2427,6 +2459,7 @@ function getWorldEntrySelections() {
 }
 
 function selectedEntryIdsForSource(source) {
+    if (ensureSettings().pausedWorldSources.includes(source.key)) return new Set();
     return new Set(
         selectedWorldEntries(source.entries, source.key, getWorldEntrySelections())
             .map(entry => String(entry.entryId)),
@@ -2548,14 +2581,15 @@ function updateWorldEntrySelectionSummary() {
     }
 
     const selections = getWorldEntrySelections();
-    const customCount = descriptors.filter(source => selections[source.key]?.mode === WORLD_ENTRY_MODE_CUSTOM).length;
+    const paused = new Set(ensureSettings().pausedWorldSources);
+    const customCount = descriptors.filter(source => paused.has(source.key) || selections[source.key]?.mode === WORLD_ENTRY_MODE_CUSTOM).length;
     if (state.worldEntryCatalog.size) {
         let total = 0;
         let selected = 0;
         let failed = 0;
         for (const source of state.worldEntryCatalog.values()) {
             total += source.entries.length;
-            selected += selectedWorldEntries(source.entries, source.key, selections).length;
+            if (!paused.has(source.key)) selected += selectedWorldEntries(source.entries, source.key, selections).length;
             if (source.error) failed += 1;
         }
         summary.textContent = failed
@@ -2646,19 +2680,21 @@ function renderWorldEntryPicker() {
             head.className = 'pf-entry-source-head';
             const title = document.createElement('div');
             const strong = document.createElement('strong');
-            strong.textContent = source.label;
+            strong.textContent = (source.embedded ? '卡内内嵌 · ' : '外部世界书 · ') + source.label;
             const count = document.createElement('small');
             count.textContent = `${sourceSelectedCount}/${source.entries.length} 条`;
             title.append(strong, count);
             const modes = document.createElement('div');
             modes.className = 'pf-entry-source-modes';
-            for (const [value, label] of [[WORLD_ENTRY_MODE_ALL, '全部已启用'], [WORLD_ENTRY_MODE_CUSTOM, '自选']]) {
+            const paused = ensureSettings().pausedWorldSources.includes(sourceKey);
+            for (const [value, label] of [[WORLD_ENTRY_MODE_ALL, '全部已启用'], [WORLD_ENTRY_MODE_CUSTOM, '自选'], ['pause', paused ? '恢复读取' : '整本停用']]) {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'pf-mini-button' + (mode === value ? ' is-active' : '');
                 button.textContent = label;
                 button.dataset.entrySourceMode = value;
                 button.dataset.sourceKey = sourceKey;
+                button.disabled = paused && value !== 'pause';
                 modes.appendChild(button);
             }
             head.append(title, modes);
@@ -2672,6 +2708,7 @@ function renderWorldEntryPicker() {
                 const checkbox = document.createElement('input');
                 checkbox.type = 'checkbox';
                 checkbox.checked = record.selected;
+                checkbox.disabled = paused;
                 checkbox.dataset.sourceKey = sourceKey;
                 checkbox.dataset.entryId = String(record.entry.entryId);
                 const body = document.createElement('span');
@@ -2710,6 +2747,7 @@ function applyWorldEntryBatch(records, checked) {
         bySource.get(record.source.key).ids.push(String(record.entry.entryId));
     }
     for (const { source, ids } of bySource.values()) {
+        if (ensureSettings().pausedWorldSources.includes(source.key)) continue;
         const selected = selectedEntryIdsForSource(source);
         for (const id of ids) checked ? selected.add(id) : selected.delete(id);
         setWorldEntrySelection(source, selected);
@@ -2780,8 +2818,10 @@ async function collectWorldLore() {
     const failures = [];
     let totalEntries = 0;
     const entrySelections = getWorldEntrySelections();
+    const pausedSources = new Set(ensureSettings().pausedWorldSources);
 
     for (const name of state.selectedWorldNames) {
+        if (pausedSources.has(worldBookSourceKey(name))) continue;
         try {
             const book = await loadWorldInfoCompat(name, ctx, runtime);
             if (book) {
@@ -2796,7 +2836,7 @@ async function collectWorldLore() {
         }
     }
 
-    if (state.embeddedBook) {
+    if (state.embeddedBook && !pausedSources.has(embeddedBookSourceKey(getEmbeddedBookIdentity()))) {
         const sourceKey = embeddedBookSourceKey(getEmbeddedBookIdentity());
         const sourceEntries = extractWorldBookEntries(state.embeddedBook, '角色卡内嵌 Character Book', sourceKey);
         totalEntries += sourceEntries.length;

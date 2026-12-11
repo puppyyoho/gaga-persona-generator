@@ -687,6 +687,19 @@ html.pf-modal-open body {
     display: none !important;
 }
 
+.pf-filter-toggle { display: none; }
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 600px) {
+    .pf-entry-picker .pf-filter-toggle { display: inline-flex; }
+    .pf-entry-picker:not(.pf-filters-open) .pf-entry-picker-controls { display: none; }
+    .pf-entry-picker:not(.pf-filters-open) .pf-entry-picker-panel { grid-template-rows: auto minmax(0, 1fr) auto; }
+    .pf-entry-picker.pf-filters-open .pf-entry-picker-controls { max-height: 32vh; overflow: auto; }
+    .pf-overlay .pf-entry-picker { padding: 0; }
+    .pf-overlay .pf-entry-picker-panel { width: 100%; height: 100vh; height: 100dvh; border-radius: 0; }
+    .pf-entry-picker .pf-label-mini { display: none; }
+    .pf-entry-picker .pf-entry-source-modes { flex-wrap: wrap; }
+}
+
 .pf-entry-picker-panel {
     box-sizing: border-box;
     width: min(940px, 96vw);
