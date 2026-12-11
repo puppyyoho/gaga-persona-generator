@@ -66,7 +66,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.11.6';
+const VERSION = '0.11.7';
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
 const WORLD_ENTRY_PAGE_SIZE = 120;
@@ -2129,6 +2129,7 @@ async function openPanel() {
     }
 
     state.overlay.classList.add('is-open');
+    closeWorldEntryPicker();
     state.overlay.setAttribute('aria-hidden', 'false');
     document.documentElement.classList.add('pf-modal-open');
     const floatingButton = document.getElementById('pf-fab');
@@ -2137,10 +2138,10 @@ async function openPanel() {
 
 function closePanel() {
     if (!state.overlay) return;
-    closeWorldEntryPicker();
     state.overlay.classList.remove('is-open');
     state.overlay.setAttribute('aria-hidden', 'true');
     document.documentElement.classList.remove('pf-modal-open');
+    closeWorldEntryPicker();
     updateFloatingButton();
 }
 
@@ -2815,7 +2816,8 @@ async function openWorldEntryPicker() {
     picker.hidden = false;
     picker.classList.remove('pf-filters-open');
     state.overlay.querySelector('#pf-filter-toggle').setAttribute('aria-expanded', 'false');
-    state.panel.inert = true;
+    state.panel.inert = false;
+    state.overlay.classList.add('pf-picker-open');
     picker.querySelector('#pf-close-entry-picker').focus({ preventScroll: true });
     renderWorldEntryPicker();
     await loadWorldEntryCatalog({ force: true });
@@ -2825,8 +2827,11 @@ function closeWorldEntryPicker() {
     const picker = state.overlay?.querySelector('#pf-entry-picker');
     const wasOpen = picker && !picker.hidden;
     if (picker) picker.hidden = true;
+    state.overlay?.classList.remove('pf-picker-open');
     if (state.panel) state.panel.inert = false;
-    if (wasOpen) state.overlay.querySelector('#pf-open-entry-picker')?.focus({ preventScroll: true });
+    if (wasOpen && state.overlay.classList.contains('is-open')) {
+        state.overlay.querySelector('#pf-open-entry-picker')?.focus({ preventScroll: true });
+    }
     updateWorldEntrySelectionSummary();
 }
 

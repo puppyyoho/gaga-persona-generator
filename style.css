@@ -2052,3 +2052,31 @@ html.pf-modal-open body {
     }
     #pf-entry-picker .pf-filter-toggle { display: inline-flex; }
 }
+
+/* One interactive surface at a time; background content cannot receive gestures. */
+#pf-overlay {
+    z-index: 2147483001;
+    pointer-events: auto;
+    overscroll-behavior: none;
+}
+#pf-overlay.pf-picker-open > .pf-modal {
+    display: none;
+}
+#pf-overlay > .pf-modal > .pf-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overscroll-behavior: none;
+    touch-action: pan-y;
+}
+#pf-overlay > #pf-entry-picker {
+    pointer-events: auto;
+    overscroll-behavior: none;
+}
+#pf-entry-picker .pf-entry-picker-list,
+#pf-entry-picker .pf-entry-picker-controls {
+    overscroll-behavior: none;
+    touch-action: pan-y;
+}
+#pf-overlay[aria-hidden="true"] {
+    display: none !important;
+}
