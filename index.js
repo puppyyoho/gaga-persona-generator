@@ -66,7 +66,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.11.7';
+const VERSION = '0.11.8';
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
 const WORLD_ENTRY_PAGE_SIZE = 120;
@@ -950,42 +950,6 @@ function createStaticUi() {
 
 
 
-                <div class="pf-entry-picker" id="pf-entry-picker" role="dialog" aria-modal="true" aria-labelledby="pf-entry-picker-title" hidden>
-                    <section class="pf-entry-picker-panel">
-                        <header class="pf-entry-picker-head">
-                            <div>
-                                <span class="pf-label-mini">世界书范围</span>
-                                <h3 id="pf-entry-picker-title">选择模型可以读取的条目</h3>
-                                <p id="pf-entry-picker-meta">正在读取所选世界书…</p>
-                            </div>
-                            <button class="pf-icon-button" id="pf-close-entry-picker" type="button" aria-label="关闭条目选择"><span class="pf-close-glyph" aria-hidden="true"></span></button>
-                            <button type="button" class="pf-mini-button pf-filter-toggle" id="pf-filter-toggle" aria-expanded="false" aria-controls="pf-entry-controls">筛选</button>
-                        </header>
-                        <div class="pf-entry-picker-controls" id="pf-entry-controls">
-                            <input class="pf-compact-control" id="pf-entry-search" type="search" autocomplete="off" placeholder="搜索标题、关键词或正文">
-                            <select class="pf-compact-control" id="pf-entry-book-filter" aria-label="按世界书筛选">
-                                <option value="all">全部所选世界书</option>
-                            </select>
-                            <div class="pf-entry-filter-row" role="group" aria-label="条目筛选">
-                                <button class="pf-mini-button is-active" type="button" data-entry-filter="all">全部</button>
-                                <button class="pf-mini-button" type="button" data-entry-filter="constant">仅常驻</button>
-                                <button class="pf-mini-button" type="button" data-entry-filter="selected">仅已选</button>
-                            </div>
-                            <div class="pf-entry-batch-row">
-                                <button class="pf-mini-button" type="button" id="pf-entry-select-filtered">全选筛选结果</button>
-                                <button class="pf-mini-button" type="button" id="pf-entry-clear-filtered">清空筛选结果</button>
-                                <button class="pf-mini-button" type="button" id="pf-entry-select-constant">只选常驻</button>
-                                <button class="pf-mini-button" type="button" id="pf-entry-reset-all">全部恢复默认</button>
-                            </div>
-                        </div>
-                        <div class="pf-entry-picker-list" id="pf-entry-picker-list"></div>
-                        <footer class="pf-entry-picker-footer">
-                            <button class="pf-mini-button pf-entry-load-more" type="button" id="pf-entry-load-more" hidden>显示更多条目</button>
-                            <button class="pf-primary-button pf-entry-picker-done" type="button" id="pf-finish-entry-picker">完成选择</button>
-                        </footer>
-                    </section>
-                </div>
-
                 <section class="pf-card pf-result-card" id="pf-result-card" tabindex="-1">
                     <div class="pf-section-head pf-result-head">
                         <div>
@@ -1039,11 +1003,44 @@ function createStaticUi() {
                 <button class="pf-secondary-button pf-cancel-button" type="button" id="pf-cancel" hidden>停止生成</button>
                 <button class="pf-primary-button" type="button" id="pf-generate">✨ 生成人设</button>
             </footer>
+            <div class="pf-entry-picker" id="pf-entry-picker" role="dialog" aria-modal="true" aria-labelledby="pf-entry-picker-title" hidden>
+                <section class="pf-entry-picker-panel">
+                    <header class="pf-entry-picker-head">
+                        <div>
+                            <span class="pf-label-mini">世界书范围</span>
+                            <h3 id="pf-entry-picker-title">选择模型可以读取的条目</h3>
+                            <p id="pf-entry-picker-meta">正在读取所选世界书…</p>
+                        </div>
+                        <button class="pf-icon-button" id="pf-close-entry-picker" type="button" aria-label="关闭条目选择"><span class="pf-close-glyph" aria-hidden="true"></span></button>
+                        <button type="button" class="pf-mini-button pf-filter-toggle" id="pf-filter-toggle" aria-expanded="false" aria-controls="pf-entry-controls">筛选</button>
+                    </header>
+                    <div class="pf-entry-picker-controls" id="pf-entry-controls">
+                        <input class="pf-compact-control" id="pf-entry-search" type="search" autocomplete="off" placeholder="搜索标题、关键词或正文">
+                        <select class="pf-compact-control" id="pf-entry-book-filter" aria-label="按世界书筛选">
+                            <option value="all">全部所选世界书</option>
+                        </select>
+                        <div class="pf-entry-filter-row" role="group" aria-label="条目筛选">
+                            <button class="pf-mini-button is-active" type="button" data-entry-filter="all">全部</button>
+                            <button class="pf-mini-button" type="button" data-entry-filter="constant">仅常驻</button>
+                            <button class="pf-mini-button" type="button" data-entry-filter="selected">仅已选</button>
+                        </div>
+                        <div class="pf-entry-batch-row">
+                            <button class="pf-mini-button" type="button" id="pf-entry-select-filtered">全选筛选结果</button>
+                            <button class="pf-mini-button" type="button" id="pf-entry-clear-filtered">清空筛选结果</button>
+                            <button class="pf-mini-button" type="button" id="pf-entry-select-constant">只选常驻</button>
+                            <button class="pf-mini-button" type="button" id="pf-entry-reset-all">全部恢复默认</button>
+                        </div>
+                    </div>
+                    <div class="pf-entry-picker-list" id="pf-entry-picker-list"></div>
+                    <footer class="pf-entry-picker-footer">
+                        <button class="pf-mini-button pf-entry-load-more" type="button" id="pf-entry-load-more" hidden>显示更多条目</button>
+                        <button class="pf-primary-button pf-entry-picker-done" type="button" id="pf-finish-entry-picker">完成选择</button>
+                    </footer>
+                </section>
+            </div>
         </section>
     `;
 
-    // Keep the picker outside the scrolling modal so host themes cannot clip it.
-    overlay.appendChild(overlay.querySelector('#pf-entry-picker'));
     document.body.appendChild(overlay);
     state.overlay = overlay;
     state.panel = overlay.querySelector('.pf-modal');
@@ -2817,7 +2814,7 @@ async function openWorldEntryPicker() {
     picker.classList.remove('pf-filters-open');
     state.overlay.querySelector('#pf-filter-toggle').setAttribute('aria-expanded', 'false');
     state.panel.inert = false;
-    state.overlay.classList.add('pf-picker-open');
+    state.panel.classList.add('pf-picker-open');
     picker.querySelector('#pf-close-entry-picker').focus({ preventScroll: true });
     renderWorldEntryPicker();
     await loadWorldEntryCatalog({ force: true });
@@ -2827,7 +2824,7 @@ function closeWorldEntryPicker() {
     const picker = state.overlay?.querySelector('#pf-entry-picker');
     const wasOpen = picker && !picker.hidden;
     if (picker) picker.hidden = true;
-    state.overlay?.classList.remove('pf-picker-open');
+    state.panel?.classList.remove('pf-picker-open');
     if (state.panel) state.panel.inert = false;
     if (wasOpen && state.overlay.classList.contains('is-open')) {
         state.overlay.querySelector('#pf-open-entry-picker')?.focus({ preventScroll: true });

@@ -2009,9 +2009,9 @@ html.pf-modal-open body {
     .pf-header { padding-block: 6px; }
 }
 
-/* The picker is a sibling of the main modal, outside its scroll/clipping area. */
+/* On phones the picker fills the available viewport. */
 @media (max-width: 760px), (any-pointer: coarse) and (max-height: 600px) {
-    #pf-overlay > #pf-entry-picker {
+    #pf-overlay .pf-modal > #pf-entry-picker {
         position: absolute;
         inset: 0;
         width: 100%;
@@ -2059,7 +2059,7 @@ html.pf-modal-open body {
     pointer-events: auto;
     overscroll-behavior: none;
 }
-#pf-overlay.pf-picker-open > .pf-modal {
+#pf-overlay .pf-modal.pf-picker-open > :not(#pf-entry-picker) {
     display: none;
 }
 #pf-overlay > .pf-modal > .pf-scroll {
@@ -2068,7 +2068,7 @@ html.pf-modal-open body {
     overscroll-behavior: none;
     touch-action: pan-y;
 }
-#pf-overlay > #pf-entry-picker {
+#pf-overlay .pf-modal > #pf-entry-picker {
     pointer-events: auto;
     overscroll-behavior: none;
 }
@@ -2079,4 +2079,24 @@ html.pf-modal-open body {
 }
 #pf-overlay[aria-hidden="true"] {
     display: none !important;
+}
+
+#pf-overlay .pf-modal.pf-picker-open {
+    height: min(920px, 94dvh);
+    position: relative;
+}
+#pf-overlay .pf-modal.pf-picker-open > #pf-entry-picker {
+    position: absolute;
+    inset: 0;
+    display: flex;
+}
+@media (max-width: 760px), (any-pointer: coarse) and (max-width: 1400px) {
+    #pf-overlay:has(.pf-picker-open) { padding: 0; }
+    #pf-overlay .pf-modal.pf-picker-open {
+        width: 100%;
+        height: 100dvh;
+        max-height: 100dvh;
+        border: 0;
+        border-radius: 0;
+    }
 }
