@@ -59,6 +59,7 @@ import {
     preferredWorldInfoId,
     selectedWorldEntries,
     uniqueWorldInfoIds,
+    worldBookSignature,
     worldBookSourceKey,
     worldInfoRecordAliases,
 } from './worldbook-selection.js';
@@ -66,7 +67,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.11.9';
+const VERSION = '0.11.10';
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
 const WORLD_ENTRY_PAGE_SIZE = 120;
@@ -83,6 +84,7 @@ const state = {
     personaWorldNames: [],
     selectedWorldNames: new Set(),
     embeddedBook: null,
+    embeddedExternalName: null,
     worldEntryCatalog: new Map(),
     worldEntrySearch: '',
     worldEntryFilter: 'all',
@@ -261,7 +263,24 @@ async function detectWorldBooks() {
         .filter(name => state.allWorldNames.length === 0 || state.allWorldNames.includes(name));
     state.personaWorldNames = uniqueWorldInfoIds(rawPersonaWorldNames.map(canonicalize))
         .filter(name => state.allWorldNames.length === 0 || state.allWorldNames.includes(name));
-    state.embeddedBook = getEmbeddedCharacterBook(character);
+    const embeddedBook = getEmbeddedCharacterBook(character);
+    const embeddedSignature = worldBookSignature(extractWorldBookEntries(embeddedBook, ''));
+    let matchingExternalName = null;
+    if (embeddedSignature) {
+        for (const name of state.activeWorldNames) {
+            try {
+                const book = await loadWorldInfoCompat(name, ctx, runtime);
+                if (worldBookSignature(extractWorldBookEntries(book, name)) === embeddedSignature) {
+                    matchingExternalName = name;
+                    break;
+                }
+            } catch {
+                // An unreadable external file must not suppress the card's own book.
+            }
+        }
+    }
+    state.embeddedBook = embeddedBook;
+    state.embeddedExternalName = matchingExternalName;
 
     const settings = ensureSettings();
     const migratedSelections = migrateWorldEntrySelectionKeys(settings.worldEntrySelections, knownWorldNames);
@@ -276,7 +295,7 @@ async function detectWorldBooks() {
         active: state.activeWorldNames,
         persona: state.personaWorldNames,
         all: state.allWorldNames,
-        embedded: Boolean(state.embeddedBook),
+        embedded: Boolean(state.embeddedBook) && !state.embeddedExternalName,
     });
 
     if (signature !== state.lastContextSignature) {
@@ -2159,7 +2178,7 @@ async function refreshContextUi(force = false) {
         ? `${persona.name}${persona.description ? ` · ${persona.description.length} 字` : ' · 暂无人设描述'}`
         : '未命名 Persona';
     state.overlay.querySelector('#pf-context-line').textContent = character
-        ? `已读取当前角色 · ${state.activeWorldNames.length} 个绑定/启用世界书${state.embeddedBook ? ' · 含卡内世界书' : ''}`
+        ? `已读取当前角色 · ${state.activeWorldNames.length} 个绑定/启用世界书${state.embeddedBook && !state.embeddedExternalName ? ' · 含卡内世界书' : ''}`
         : '当前未选择单角色；仍可使用全局与聊天世界书生成。';
     updateGenerationModelLabel(ctx);
     syncApiConnectionUi();
@@ -2169,7 +2188,7 @@ async function refreshContextUi(force = false) {
     renderActiveChips();
     renderWorldBookList();
     const embeddedNote = state.overlay.querySelector('#pf-embedded-note');
-    embeddedNote.hidden = !state.embeddedBook;
+    embeddedNote.hidden = !state.embeddedBook || Boolean(state.embeddedExternalName);
     const personaNote = state.overlay.querySelector('#pf-persona-book-note');
     personaNote.hidden = state.personaWorldNames.length === 0;
     updateModeUi();
@@ -2180,7 +2199,7 @@ function renderActiveChips() {
     wrap.replaceChildren();
 
     const chips = [...state.activeWorldNames];
-    if (state.embeddedBook) chips.push('角色卡内嵌 Character Book');
+    if (state.embeddedBook && !state.embeddedExternalName) chips.push('角色卡内嵌 Character Book');
 
     if (!chips.length) {
         const empty = document.createElement('span');
@@ -2270,7 +2289,7 @@ function selectedWorldSourceDescriptors() {
         name,
         embedded: false,
     }));
-    if (state.embeddedBook) {
+    if (state.embeddedBook && (!state.embeddedExternalName || state.selectedWorldNames.has(state.embeddedExternalName))) {
         sources.push({
             key: embeddedBookSourceKey(getEmbeddedBookIdentity()),
             label: '角色卡内嵌 Character Book',
@@ -2558,12 +2577,17 @@ async function loadWorldEntryCatalog({ force = false } = {}) {
                 };
             }
         }));
-        state.worldEntryCatalog = new Map(loaded.map(source => [source.key, source]));
+        const embedded = loaded.find(source => source.embedded);
+        const signature = embedded && worldBookSignature(embedded.entries);
+        const duplicate = signature && loaded.some(source =>
+            !source.embedded && worldBookSignature(source.entries) === signature);
+        const sources = duplicate ? loaded.filter(source => !source.embedded) : loaded;
+        state.worldEntryCatalog = new Map(sources.map(source => [source.key, source]));
         const failed = loaded.filter(source => source.error);
         if (failed.length) {
             notify('warning', `${failed.length} 本世界书读取失败：${failed.map(source => source.label).join('、')}`);
         }
-        const validKeys = new Set(loaded.map(source => source.key));
+        const validKeys = new Set(state.worldEntryCatalog.keys());
         if (state.worldEntryBookFilter !== 'all' && !validKeys.has(state.worldEntryBookFilter)) {
             state.worldEntryBookFilter = 'all';
         }
@@ -2619,7 +2643,8 @@ function updateWorldEntrySelectionSummary() {
 
     const selections = getWorldEntrySelections();
     const paused = new Set(ensureSettings().pausedWorldSources);
-    const customCount = descriptors.filter(source => paused.has(source.key) || selections[source.key]?.mode === WORLD_ENTRY_MODE_CUSTOM).length;
+    const countedSources = state.worldEntryCatalog.size ? [...state.worldEntryCatalog.values()] : descriptors;
+    const customCount = countedSources.filter(source => paused.has(source.key) || selections[source.key]?.mode === WORLD_ENTRY_MODE_CUSTOM).length;
     if (state.worldEntryCatalog.size) {
         let total = 0;
         let selected = 0;
@@ -2861,34 +2886,20 @@ function entryToText(entry, index) {
 
 async function collectWorldLore() {
     const ctx = getContext();
-    const runtime = await getWorldInfoRuntime();
+    const catalog = await loadWorldEntryCatalog({ force: true });
     const entries = [];
     const failures = [];
     let totalEntries = 0;
-    const entrySelections = getWorldEntrySelections();
-    const pausedSources = new Set(ensureSettings().pausedWorldSources);
-
-    for (const name of state.selectedWorldNames) {
-        if (pausedSources.has(worldBookSourceKey(name))) continue;
-        try {
-            const book = await loadWorldInfoCompat(name, ctx, runtime);
-            if (book) {
-                const sourceKey = worldBookSourceKey(name);
-                const sourceEntries = extractWorldBookEntries(book, name, sourceKey);
-                totalEntries += sourceEntries.length;
-                entries.push(...selectedWorldEntries(sourceEntries, sourceKey, entrySelections));
-            } else failures.push(name);
-        } catch (error) {
-            console.warn(`[${DISPLAY_NAME}] Failed to load World Info: ${name}`, error);
-            failures.push(name);
+    const selections = getWorldEntrySelections();
+    const paused = new Set(ensureSettings().pausedWorldSources);
+    for (const source of catalog.values()) {
+        if (paused.has(source.key)) continue;
+        if (source.error) {
+            failures.push(source.label);
+            continue;
         }
-    }
-
-    if (state.embeddedBook && !pausedSources.has(embeddedBookSourceKey(getEmbeddedBookIdentity()))) {
-        const sourceKey = embeddedBookSourceKey(getEmbeddedBookIdentity());
-        const sourceEntries = extractWorldBookEntries(state.embeddedBook, '角色卡内嵌 Character Book', sourceKey);
-        totalEntries += sourceEntries.length;
-        entries.push(...selectedWorldEntries(sourceEntries, sourceKey, entrySelections));
+        totalEntries += source.entries.length;
+        entries.push(...selectedWorldEntries(source.entries, source.key, selections));
     }
 
     const characterName = getCharacterName(getCurrentCharacter(ctx));

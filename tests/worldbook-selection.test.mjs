@@ -16,6 +16,7 @@ import {
     preferredWorldInfoId,
     selectedWorldEntries,
     uniqueWorldInfoIds,
+    worldBookSignature,
     worldBookSourceKey,
     worldInfoRecordAliases,
 } from '../worldbook-selection.js';
@@ -200,3 +201,20 @@ assert.deepEqual(selectedWorldEntries(mixedEntries, 'world:混合', {
 }), mixedEntries);
 
 console.log('worldbook selection logic ok');
+
+const embeddedCopy = { entries: [
+    { id: 1, name: '街区', keys: ['东区', '市场'], content: '第一行\r\n第二行', enabled: true },
+    { id: 2, name: '人物', content: '旧书店店主', enabled: false },
+] };
+const externalCopy = { entries: {
+    14: { uid: 14, comment: '人物', content: '旧书店店主', disable: true },
+    72: { uid: 72, comment: '街区', key: ['市场', '东区'], content: '第一行\n第二行' },
+} };
+const signatureOf = book => worldBookSignature(extractWorldBookEntries(book, '测试'));
+assert.equal(signatureOf(embeddedCopy), signatureOf(externalCopy));
+externalCopy.entries[14].disable = false;
+assert.notEqual(signatureOf(embeddedCopy), signatureOf(externalCopy));
+externalCopy.entries[14].disable = true;
+externalCopy.entries[72].content += '更新';
+assert.notEqual(signatureOf(embeddedCopy), signatureOf(externalCopy));
+assert.equal(signatureOf({ entries: [] }), '');

@@ -296,6 +296,15 @@ export function extractWorldBookEntries(book, sourceName, sourceKey = worldBookS
         .filter(entry => entry.content);
 }
 
+// Compare the fields used by the generator, independent of file IDs and storage order.
+export function worldBookSignature(entries) {
+    if (!entries.length) return '';
+    return JSON.stringify(entries.map(entry => JSON.stringify([
+        entry.comment, [...entry.keys].sort(), entry.content.replace(/\r\n?/g, '\n'),
+        entry.constant, entry.enabled,
+    ])).sort());
+}
+
 export function selectedWorldEntries(entries, sourceKey, selections) {
     const config = normalizeWorldEntrySelections(selections)[sourceKey];
     if (!config || config.mode !== WORLD_ENTRY_MODE_CUSTOM) {
