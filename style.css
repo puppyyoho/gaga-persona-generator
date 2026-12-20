@@ -386,11 +386,6 @@ html.pf-modal-open body {
     box-shadow: none;
 }
 
-.pf-details {
-    padding: 0;
-    overflow: hidden;
-}
-
 .pf-content-card {
     overflow: visible;
 }
@@ -467,24 +462,6 @@ html.pf-modal-open body {
     line-height: 1.45;
 }
 
-.pf-details summary {
-    min-height: 52px;
-    padding: 13px 15px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    cursor: pointer;
-    user-select: none;
-    touch-action: manipulation;
-    font-weight: 750;
-}
-
-.pf-details summary small {
-    color: var(--pf-muted);
-    font-weight: 500;
-}
-
 .pf-detail-body {
     padding: 0 15px 15px;
     border-top: 1px solid var(--pf-border);
@@ -492,9 +469,15 @@ html.pf-modal-open body {
 
 .pf-book-toolbar {
     display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-    margin: 12px 0;
+    gap: 6px;
+    margin-top: 8px;
+    overflow-x: auto;
+}
+
+.pf-book-toolbar .pf-mini-button {
+    flex: 1 0 auto;
+    padding-inline: 6px;
+    white-space: nowrap;
 }
 
 .pf-mini-button {
@@ -633,9 +616,6 @@ html.pf-modal-open body {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 7px;
-    max-height: 260px;
-    overflow: auto;
-    overscroll-behavior: contain;
 }
 
 .pf-entry-selection-bar {
@@ -659,6 +639,13 @@ html.pf-modal-open body {
     display: grid;
     gap: 2px;
 }
+
+.pf-entry-selection-bar .pf-scope-actions {
+    flex-shrink: 0;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+}
+.pf-scope-actions button { white-space: nowrap; padding-inline: 6px; }
 
 .pf-entry-selection-bar strong {
     color: var(--pf-text);
@@ -717,20 +704,18 @@ html.pf-modal-open body {
 
 .pf-entry-picker-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: 15px;
+    gap: 8px;
     padding: 17px 18px 14px;
     border-bottom: 1px solid var(--pf-border);
 }
 
-.pf-entry-picker-head h3 {
-    margin: 2px 0 4px;
-    font-size: 18px;
-}
+.pf-entry-picker-head > div { flex: 1; min-width: 0; }
+.pf-entry-picker-head .pf-filter-toggle { flex: none; }
 
 .pf-entry-picker-head p {
-    margin: 0;
+    margin: 4px 0 0;
     color: var(--pf-muted);
     font-size: 12px;
 }
@@ -851,6 +836,12 @@ html.pf-modal-open body {
     box-sizing: border-box;
 }
 
+.pf-entry-source.is-folded .pf-entry-source-modes {
+    width: auto;
+    padding: 0;
+    white-space: nowrap;
+}
+
 .pf-entry-pages {
     display: flex;
     align-items: center;
@@ -966,16 +957,26 @@ html.pf-modal-open body {
     margin-inline-start: auto;
 }
 
-.pf-book-item {
+.pf-book-row {
     min-width: 0;
-    min-height: 42px;
     display: flex;
-    align-items: flex-start;
-    gap: 9px;
-    padding: 9px 10px;
+    align-items: center;
     border: 1px solid var(--pf-border);
     border-radius: 10px;
     background: color-mix(in srgb, var(--pf-bg) 55%, transparent);
+}
+
+.pf-book-row:has(input:checked) { border-color: var(--pf-accent); }
+.pf-book-row .pf-book-resume { flex: none; margin-inline-end: 6px; }
+.pf-book-item {
+    flex: 1;
+    align-self: stretch;
+    min-width: 0;
+    min-height: 46px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 10px;
     cursor: pointer;
 }
 
@@ -990,7 +991,7 @@ html.pf-modal-open body {
 .pf-book-item-text {
     min-width: 0;
     overflow-wrap: anywhere;
-    font-size: 12.5px;
+    font-size: 14px;
     line-height: 1.45;
 }
 
@@ -1692,10 +1693,6 @@ html.pf-modal-open body {
             calc(12px + env(safe-area-inset-left));
     }
 
-    .pf-entry-picker-head h3 {
-        font-size: 17px;
-    }
-
     .pf-entry-picker-controls {
         grid-template-columns: 1fr;
         padding: 10px 11px;
@@ -1732,11 +1729,6 @@ html.pf-modal-open body {
         flex: 1;
         padding-inline: 4px;
         white-space: nowrap;
-    }
-
-    .pf-book-toolbar {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
     }
 
     .pf-preset-toolbar {
@@ -1942,8 +1934,6 @@ html.pf-modal-open body {
 .pf-source-layout { display: grid; gap: 14px; align-items: start; }
 .pf-source-layout > section { min-width: 0; }
 .pf-status-card > h3 { margin-bottom: 12px; }
-.pf-book-scope { margin-top: 12px; border-top: 1px solid var(--pf-border); }
-.pf-book-scope summary { padding-inline: 0; }
 .pf-template-tools, .pf-template-choice {
     display: flex;
     align-items: center;
@@ -2174,10 +2164,71 @@ html.pf-modal-open body {
 @media (max-height: 500px) {
     #pf-entry-picker .pf-entry-picker-head,
     #pf-entry-picker .pf-entry-picker-footer { padding-block: 5px; }
-    #pf-entry-picker .pf-entry-picker-head h3 { font-size: 16px; }
     #pf-entry-picker .pf-entry-picker-footer button { min-height: 38px; padding-block: 5px; }
     #pf-entry-picker .pf-entry-source-head { padding-block: 1px; }
     #pf-entry-picker .pf-entry-source-toggle strong { -webkit-line-clamp: 1; }
+}
+
+/* Both scopes share one picker. Whole-book selection stays outside the collapsible filters. */
+#pf-entry-picker:not(.pf-showing-books) :is(.pf-book-controls, .pf-book-scroll, #pf-book-meta),
+#pf-entry-picker.pf-showing-books :is(#pf-entry-picker-meta, #pf-filter-toggle, #pf-entry-controls,
+    #pf-entry-picker-list, #pf-entry-collapse-all, #pf-entry-expand-all) {
+    display: none;
+}
+#pf-entry-picker.pf-showing-books .pf-entry-picker-panel {
+    display: flex;
+    flex-direction: column;
+}
+.pf-scope-switch {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    background: var(--pf-card);
+    border-radius: 11px;
+}
+.pf-scope-switch button {
+    min-height: 40px;
+    padding: 4px 13px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    font: inherit;
+    font-size: 14px;
+    color: var(--pf-text);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.pf-scope-switch button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--pf-accent) 20%, transparent);
+    border-color: var(--pf-accent);
+    font-weight: 650;
+}
+.pf-scope-switch button:disabled { opacity: .5; cursor: default; }
+.pf-book-controls {
+    flex: none;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--pf-border);
+}
+#pf-book-search { font-size: 16px; }
+.pf-book-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    padding: 10px 14px;
+}
+.pf-book-scroll p { margin: 0 0 8px; font-size: 12px; }
+@media (max-width: 420px) {
+    .pf-book-controls, .pf-book-scroll { padding-inline: 9px; }
+    .pf-book-toolbar { gap: 4px; }
+    .pf-book-toolbar .pf-mini-button { font-size: 13px; padding-inline: 4px; }
+    .pf-scope-switch button { padding-inline: 10px; }
+}
+@media (max-height: 500px) and (min-width: 540px) {
+    .pf-book-controls { display: flex; gap: 8px; padding-block: 5px; }
+    #pf-book-search { flex: 1 1 0; }
+    .pf-book-toolbar { margin: 0; }
 }
 
 /* Persona management in the native drawer and the generator. */

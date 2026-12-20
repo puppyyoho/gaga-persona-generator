@@ -70,7 +70,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.12.1';
+const VERSION = '0.12.2';
 let personaGroups;
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
@@ -85,6 +85,7 @@ const state = {
     allWorldNames: [],
     worldInfoLabels: new Map(),
     activeWorldNames: [],
+    globalWorldNames: new Set(),
     personaWorldNames: [],
     selectedWorldNames: new Set(),
     embeddedBook: null,
@@ -233,11 +234,12 @@ async function detectWorldBooks() {
         console.warn(`[${DISPLAY_NAME}] Could not refresh the worldbook file list.`, error);
     }
 
-    const active = [];
-
     // 1) Global World Info selected in SillyTavern.
-    active.push(...normalizeWorldInfoIds(runtime.selected_world_info));
-    active.push(...normalizeWorldInfoIds(runtime.world_info?.globalSelect));
+    const globalNames = uniqueWorldInfoIds([
+        ...normalizeWorldInfoIds(runtime.selected_world_info),
+        ...normalizeWorldInfoIds(runtime.world_info?.globalSelect),
+    ]);
+    const active = [...globalNames];
 
     // 2) Character primary lorebook.
     active.push(getCharacterPrimaryWorld(character));
@@ -264,11 +266,13 @@ async function detectWorldBooks() {
         ...rawActiveWorldNames.map(name => [canonicalize(name), displayWorldInfoName(name)]),
         ...rawPersonaWorldNames.map(name => [canonicalize(name), displayWorldInfoName(name)]),
     ]);
-    state.allWorldNames = knownWorldNames;
+    state.globalWorldNames = new Set(globalNames.map(canonicalize));
     state.activeWorldNames = uniqueWorldInfoIds(rawActiveWorldNames.map(canonicalize))
-        .filter(name => state.allWorldNames.length === 0 || state.allWorldNames.includes(name));
+        .filter(name => !knownWorldNames.length || knownWorldNames.includes(name));
     state.personaWorldNames = uniqueWorldInfoIds(rawPersonaWorldNames.map(canonicalize))
-        .filter(name => state.allWorldNames.length === 0 || state.allWorldNames.includes(name));
+        .filter(name => !knownWorldNames.length || knownWorldNames.includes(name));
+    state.allWorldNames = knownWorldNames.length ? knownWorldNames
+        : uniqueWorldInfoIds([...state.activeWorldNames, ...state.personaWorldNames]);
     const embeddedBook = getEmbeddedCharacterBook(character);
     const embeddedSignature = worldBookSignature(extractWorldBookEntries(embeddedBook, ''));
     let matchingExternalName = null;
@@ -733,30 +737,15 @@ function createStaticUi() {
                         <div class="pf-chip-wrap" id="pf-active-book-chips"></div>
                         <div class="pf-entry-selection-bar pf-entry-selection-bar-top">
                             <div>
-                                <strong>条目读取范围</strong>
+                                <strong id="pf-book-count">已选 0 本世界书</strong>
                                 <small id="pf-entry-selection-summary">全部已启用条目</small>
                             </div>
-                            <button class="pf-mini-button" type="button" id="pf-open-entry-picker">选择条目</button>
+                            <div class="pf-scope-actions">
+                                <button class="pf-mini-button" type="button" id="pf-open-book-picker">选择世界书</button>
+                                <button class="pf-mini-button" type="button" id="pf-open-entry-picker">选择条目</button>
+                            </div>
                         </div>
                     </div>
-                <details class="pf-details pf-book-scope" id="pf-book-details">
-                    <summary>
-                        <span>世界书范围</span>
-                        <small id="pf-book-count">0 个已选</small>
-                    </summary>
-                    <div class="pf-detail-body">
-                        <p class="pf-muted">默认勾选当前真正启用或绑定的世界书，并完整读取其中已启用且有正文的条目；也可以进一步自选条目。插件不自行截断内容，也不会读取当前聊天正文。</p>
-                        <div class="pf-book-toolbar">
-                            <button class="pf-mini-button" type="button" id="pf-select-active">只选当前启用</button>
-                            <button class="pf-mini-button" type="button" id="pf-select-all">全选</button>
-                            <button class="pf-mini-button" type="button" id="pf-select-none">清空</button>
-                            <button class="pf-mini-button" type="button" id="pf-refresh">刷新识别</button>
-                        </div>
-                        <div id="pf-book-list" class="pf-book-list"></div>
-                        <div class="pf-inline-note" id="pf-embedded-note" hidden>✓ 当前角色卡还包含内嵌 Character Book，将自动读取。</div>
-                        <div class="pf-inline-note" id="pf-persona-book-note" hidden>检测到当前 Persona 绑定的世界书，默认不勾选，避免沿用当前 User 身份。</div>
-                    </div>
-                </details>
                 </section>
 
                 <section class="pf-card pf-api-card">
@@ -1030,17 +1019,35 @@ function createStaticUi() {
                 <button class="pf-secondary-button pf-cancel-button" type="button" id="pf-cancel" hidden>停止生成</button>
                 <button class="pf-primary-button" type="button" id="pf-generate">✨ 生成人设</button>
             </footer>
-            <div class="pf-entry-picker" id="pf-entry-picker" role="dialog" aria-modal="true" aria-labelledby="pf-entry-picker-title" hidden>
+            <div class="pf-entry-picker" id="pf-entry-picker" role="dialog" aria-modal="true" aria-label="世界书读取范围" hidden>
                 <section class="pf-entry-picker-panel">
                     <header class="pf-entry-picker-head">
                         <div>
-                            <span class="pf-label-mini">世界书范围</span>
-                            <h3 id="pf-entry-picker-title">选择模型可以读取的条目</h3>
+                            <div class="pf-scope-switch" role="group" aria-label="选择范围">
+                                <button type="button" id="pf-show-books" aria-pressed="false">世界书</button>
+                                <button type="button" id="pf-show-entries" aria-pressed="true">条目</button>
+                            </div>
+                            <p id="pf-book-meta" aria-live="polite"></p>
                             <p id="pf-entry-picker-meta">正在读取所选世界书…</p>
                         </div>
-                        <button class="pf-icon-button" id="pf-close-entry-picker" type="button" aria-label="关闭条目选择"><span class="pf-close-glyph" aria-hidden="true"></span></button>
                         <button type="button" class="pf-mini-button pf-filter-toggle" id="pf-filter-toggle" aria-expanded="false" aria-controls="pf-entry-controls">筛选</button>
+                        <button class="pf-icon-button" id="pf-close-entry-picker" type="button" aria-label="关闭世界书选择"><span class="pf-close-glyph" aria-hidden="true"></span></button>
                     </header>
+                    <div class="pf-book-controls">
+                        <input class="pf-compact-control" id="pf-book-search" type="search" autocomplete="off" placeholder="搜索世界书名称" aria-label="搜索世界书名称">
+                        <div class="pf-book-toolbar">
+                            <button class="pf-mini-button" type="button" id="pf-select-active">只选当前启用</button>
+                            <button class="pf-mini-button" type="button" id="pf-select-all">全选</button>
+                            <button class="pf-mini-button" type="button" id="pf-select-none">清空</button>
+                            <button class="pf-mini-button" type="button" id="pf-refresh">刷新识别</button>
+                        </div>
+                    </div>
+                    <div class="pf-book-scroll">
+                        <p class="pf-muted">仅调整本插件的读取范围，不更改酒馆全局设置。插件不自行截断勾选的条目。</p>
+                        <div id="pf-book-list" class="pf-book-list"></div>
+                        <div class="pf-inline-note" id="pf-embedded-note" hidden>角色卡内嵌世界书会自动加入，可在「条目」中整本停用。</div>
+                        <div class="pf-inline-note" id="pf-persona-book-note" hidden>当前 U 绑定的世界书仅在优化当前 U 时默认勾选。</div>
+                    </div>
                     <div class="pf-entry-picker-controls" id="pf-entry-controls">
                         <input class="pf-compact-control" id="pf-entry-search" type="search" autocomplete="off" placeholder="搜索标题、关键词或正文">
                         <select class="pf-compact-control" id="pf-entry-book-filter" aria-label="按世界书筛选">
@@ -1904,6 +1911,10 @@ function bindUiEvents() {
         content?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         root.querySelector('[data-section-id]')?.focus({ preventScroll: true });
     });
+    root.querySelector('#pf-book-search').addEventListener('input', () => {
+        renderWorldBookList();
+        root.querySelector('.pf-book-scroll').scrollTop = 0;
+    });
     root.querySelector('#pf-select-active')?.addEventListener('click', () => {
         const names = currentMode() === 'refine'
             ? uniqueWorldInfoIds([...state.activeWorldNames, ...state.personaWorldNames])
@@ -1912,27 +1923,31 @@ function bindUiEvents() {
         invalidateWorldEntryCatalog();
         renderWorldBookList();
     });
-    root.querySelector('#pf-select-all')?.addEventListener('click', () => {
-        state.selectedWorldNames = new Set(state.allWorldNames);
-        invalidateWorldEntryCatalog();
-        renderWorldBookList();
-    });
-    root.querySelector('#pf-select-none')?.addEventListener('click', () => {
-        state.selectedWorldNames.clear();
-        invalidateWorldEntryCatalog();
-        renderWorldBookList();
-    });
+    for (const select of [true, false]) {
+        root.querySelector(select ? '#pf-select-all' : '#pf-select-none').addEventListener('click', () => {
+            for (const name of matchingWorldBookNames()) {
+                if (select) state.selectedWorldNames.add(name);
+                else state.selectedWorldNames.delete(name);
+            }
+            invalidateWorldEntryCatalog();
+            renderWorldBookList();
+        });
+    }
     root.querySelector('#pf-refresh')?.addEventListener('click', async () => {
         state.lastContextSignature = '';
         await refreshContextUi(true);
         notify('success', '已重新识别角色与世界书。');
     });
-    root.querySelector('#pf-open-entry-picker')?.addEventListener('click', () => {
-        openWorldEntryPicker().catch(error => {
+    const showPicker = books => {
+        openWorldEntryPicker(books).catch(error => {
             console.error(`[${DISPLAY_NAME}] Could not open the world entry picker.`, error);
             notify('error', '读取世界书条目失败：' + (error?.message || error));
         });
-    });
+    };
+    root.querySelector('#pf-open-book-picker').onclick = () => showPicker(true);
+    root.querySelector('#pf-open-entry-picker').onclick = () => showPicker(false);
+    root.querySelector('#pf-show-books').onclick = () => showPicker(true);
+    root.querySelector('#pf-show-entries').onclick = () => showPicker(false);
     root.querySelector('#pf-close-entry-picker')?.addEventListener('click', closeWorldEntryPicker);
     root.querySelector('#pf-finish-entry-picker')?.addEventListener('click', closeWorldEntryPicker);
     root.querySelector('#pf-entry-picker')?.addEventListener('pointerdown', event => {
@@ -1946,6 +1961,7 @@ function bindUiEvents() {
     });
     root.querySelector('#pf-entry-book-filter')?.addEventListener('change', event => {
         state.worldEntryBookFilter = event.target.value || 'all';
+        if (state.worldEntryBookFilter !== 'all') setWorldEntryFold([state.worldEntryBookFilter], false);
         renderWorldEntryPicker({ resetScroll: true });
     });
     root.querySelectorAll('[data-entry-filter]').forEach(button => {
@@ -2017,12 +2033,7 @@ function bindUiEvents() {
         const source = state.worldEntryCatalog.get(button.dataset.sourceKey);
         if (!source) return;
         if (button.dataset.entrySourceMode === 'pause') {
-            const settings = ensureSettings();
-            const paused = new Set(settings.pausedWorldSources);
-            if (paused.has(source.key)) paused.delete(source.key);
-            else paused.add(source.key);
-            settings.pausedWorldSources = [...paused];
-            saveSettings();
+            setBookPaused(source.key, !ensureSettings().pausedWorldSources.includes(source.key));
         } else {
             setWorldEntrySourceMode(source, button.dataset.entrySourceMode);
         }
@@ -2253,18 +2264,41 @@ function renderActiveChips() {
     }
 }
 
+function setBookPaused(key, paused) {
+    const settings = ensureSettings();
+    const keys = new Set(settings.pausedWorldSources);
+    if (paused) keys.add(key);
+    else keys.delete(key);
+    settings.pausedWorldSources = [...keys];
+    saveSettings();
+}
+
+function matchingWorldBookNames() {
+    const query = state.overlay.querySelector('#pf-book-search').value.trim().toLocaleLowerCase();
+    if (!query) return state.allWorldNames;
+    return state.allWorldNames.filter(name =>
+        [name, state.worldInfoLabels.get(name)].some(text => text?.toLocaleLowerCase().includes(query)));
+}
+
 function renderWorldBookList() {
     const list = state.overlay.querySelector('#pf-book-list');
-    const count = state.overlay.querySelector('#pf-book-count');
+    const names = matchingWorldBookNames();
+    const searching = Boolean(state.overlay.querySelector('#pf-book-search').value.trim());
+    state.overlay.querySelector('#pf-select-all').textContent = searching ? '全选匹配' : '全选';
+    state.overlay.querySelector('#pf-select-none').textContent = searching ? '清空匹配' : '清空';
+    const paused = new Set(ensureSettings().pausedWorldSources);
     list.replaceChildren();
 
-    if (!state.allWorldNames.length) {
+    if (!names.length) {
         const empty = document.createElement('div');
         empty.className = 'pf-inline-note';
-        empty.textContent = '当前没有可枚举的 World Info 文件。';
+        empty.textContent = searching ? '没有匹配的世界书，请换个关键词。' : '未找到世界书，请刷新识别。';
         list.appendChild(empty);
     } else {
-        for (const name of state.allWorldNames) {
+        for (const name of names) {
+            const key = worldBookSourceKey(name);
+            const row = document.createElement('div');
+            row.className = 'pf-book-row';
             const label = document.createElement('label');
             label.className = 'pf-book-item';
 
@@ -2284,7 +2318,7 @@ function renderWorldBookList() {
             if (state.activeWorldNames.includes(name)) {
                 const badge = document.createElement('small');
                 badge.className = 'pf-active-badge';
-                badge.textContent = '当前启用';
+                badge.textContent = state.globalWorldNames.has(name) ? '全局启用' : '当前启用';
                 text.append(' ', badge);
             } else if (state.personaWorldNames.includes(name)) {
                 const badge = document.createElement('small');
@@ -2294,7 +2328,32 @@ function renderWorldBookList() {
             }
 
             label.append(checkbox, text);
-            list.appendChild(label);
+            row.appendChild(label);
+            if (paused.has(key)) {
+                const resume = document.createElement('button');
+                resume.className = 'pf-mini-button pf-book-resume';
+                resume.type = 'button';
+                resume.textContent = '恢复读取';
+                resume.setAttribute('aria-label', '恢复读取 ' + name);
+                const badge = document.createElement('small');
+                badge.className = 'pf-active-badge pf-book-paused';
+                badge.textContent = '插件已停用';
+                text.append(' ', badge);
+                resume.onclick = () => {
+                    setBookPaused(key, false);
+                    if (!checkbox.checked) {
+                        state.selectedWorldNames.add(name);
+                        checkbox.checked = true;
+                        invalidateWorldEntryCatalog();
+                    }
+                    resume.remove();
+                    badge.remove();
+                    updateBookCount();
+                    checkbox.focus({ preventScroll: true });
+                };
+                row.appendChild(resume);
+            }
+            list.appendChild(row);
         }
     }
 
@@ -2303,7 +2362,12 @@ function renderWorldBookList() {
 
 function updateBookCount() {
     const count = state.overlay?.querySelector('#pf-book-count');
-    if (count) count.textContent = `${state.selectedWorldNames.size} 个已选`;
+    const selected = state.selectedWorldNames.size;
+    const paused = new Set(ensureSettings().pausedWorldSources);
+    const pausedCount = [...state.selectedWorldNames].filter(name => paused.has(worldBookSourceKey(name))).length;
+    const note = pausedCount ? ` · ${pausedCount} 本停用` : '';
+    if (count) count.textContent = `已选 ${selected} 本世界书` + (state.embeddedBook && !state.embeddedExternalName ? ' + 卡内' : '') + note;
+    state.overlay.querySelector('#pf-book-meta').textContent = `已选 ${selected} / ${state.allWorldNames.length} 本` + note;
     updateWorldEntrySelectionSummary();
 }
 
@@ -2337,6 +2401,8 @@ function selectedWorldSourceDescriptors() {
 }
 
 function invalidateWorldEntryCatalog() {
+    state.worldEntryLoadPromise = null;
+    state.loadingWorldEntries = false;
     state.worldEntryCatalog = new Map();
     state.worldEntryBookFilter = 'all';
     state.worldEntryPages.clear();
@@ -2593,8 +2659,8 @@ async function loadWorldEntryCatalog({ force = false } = {}) {
         state.loadingWorldEntries = true;
         renderWorldEntryPicker();
         const ctx = getContext();
-        const runtime = await getWorldInfoRuntime();
         const descriptors = selectedWorldSourceDescriptors();
+        const runtime = await getWorldInfoRuntime();
         const loaded = await Promise.all(descriptors.map(async descriptor => {
             try {
                 const book = descriptor.embedded
@@ -2620,7 +2686,10 @@ async function loadWorldEntryCatalog({ force = false } = {}) {
         const duplicate = signature && loaded.some(source =>
             !source.embedded && worldBookSignature(source.entries) === signature);
         const sources = duplicate ? loaded.filter(source => !source.embedded) : loaded;
-        state.worldEntryCatalog = new Map(sources.map(source => [source.key, source]));
+        const catalog = new Map(sources.map(source => [source.key, source]));
+        // A later selection owns the UI, but an in-flight generation still needs its own books.
+        if (state.worldEntryLoadPromise !== task) return catalog;
+        state.worldEntryCatalog = catalog;
         const failed = loaded.filter(source => source.error);
         if (failed.length) {
             notify('warning', `${failed.length} 本世界书读取失败：${failed.map(source => source.label).join('、')}`);
@@ -2636,10 +2705,12 @@ async function loadWorldEntryCatalog({ force = false } = {}) {
     try {
         return await task;
     } finally {
-        state.loadingWorldEntries = false;
-        state.worldEntryLoadPromise = null;
-        renderWorldEntryPicker();
-        updateWorldEntrySelectionSummary();
+        if (state.worldEntryLoadPromise === task) {
+            state.loadingWorldEntries = false;
+            state.worldEntryLoadPromise = null;
+            renderWorldEntryPicker();
+            updateWorldEntrySelectionSummary();
+        }
     }
 }
 
@@ -2674,6 +2745,7 @@ function updateWorldEntrySelectionSummary() {
     if (!summary) return;
     const descriptors = selectedWorldSourceDescriptors();
     if (button) button.disabled = descriptors.length === 0;
+    state.overlay.querySelector('#pf-show-entries').disabled = descriptors.length === 0;
     if (!descriptors.length) {
         summary.textContent = '请先选择世界书';
         return;
@@ -2758,7 +2830,7 @@ function renderWorldEntryPicker({ resetScroll = false } = {}) {
     const bookFilter = state.overlay?.querySelector('#pf-entry-book-filter');
     const collapse = state.overlay?.querySelector('#pf-entry-collapse-all');
     const expand = state.overlay?.querySelector('#pf-entry-expand-all');
-    if (!picker || picker.hidden || !list || !meta || !bookFilter || !collapse || !expand) return;
+    if (!picker || picker.hidden || picker.classList.contains('pf-showing-books') || !list || !meta || !bookFilter || !collapse || !expand) return;
     const scrollTop = resetScroll ? 0 : list.scrollTop;
 
     bookFilter.replaceChildren();
@@ -2846,14 +2918,11 @@ function renderWorldEntryPicker({ resetScroll = false } = {}) {
             group.appendChild(head);
             list.appendChild(group);
             const paused = pausedSources.has(sourceKey);
-            if (folded) {
-                if (paused) count.textContent += ' · 已停用';
-                continue;
-            }
-            if (pageCount > 1) head.appendChild(createWorldEntryPager(page, pageCount, true));
+            if (!folded && pageCount > 1) head.appendChild(createWorldEntryPager(page, pageCount, true));
             const modes = document.createElement('div');
             modes.className = 'pf-entry-source-modes';
             for (const [value, label] of [[WORLD_ENTRY_MODE_ALL, '全部已启用'], [WORLD_ENTRY_MODE_CUSTOM, '自选'], ['pause', paused ? '恢复读取' : '整本停用']]) {
+                if (folded && value !== 'pause') continue;
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'pf-mini-button' + (mode === value ? ' is-active' : '');
@@ -2862,6 +2931,11 @@ function renderWorldEntryPicker({ resetScroll = false } = {}) {
                 button.dataset.sourceKey = sourceKey;
                 button.disabled = paused && value !== 'pause';
                 modes.appendChild(button);
+            }
+            if (folded) {
+                if (paused) count.textContent += ' · 已停用';
+                head.appendChild(modes);
+                continue;
             }
             group.appendChild(modes);
 
@@ -2917,13 +2991,33 @@ function applyWorldEntryBatch(records, checked) {
     updateWorldEntrySelectionSummary();
 }
 
-async function openWorldEntryPicker() {
+async function openWorldEntryPicker(books = false) {
     const picker = state.overlay?.querySelector('#pf-entry-picker');
     if (!picker) return;
-    if (!selectedWorldSourceDescriptors().length) {
-        notify('info', '请先选择至少一本世界书。');
+    const opening = picker.hidden;
+    if (!opening && picker.classList.contains('pf-showing-books') === books) return;
+    if (opening) {
+        picker.dataset.opener = books ? 'pf-open-book-picker' : 'pf-open-entry-picker';
+        picker.classList.remove('pf-entries-visited');
+        picker.querySelector('#pf-book-search').value = '';
+        picker.hidden = false;
+        state.panel.inert = false;
+        state.panel.classList.add('pf-picker-open');
+        picker.querySelector('#pf-close-entry-picker').focus({ preventScroll: true });
+    }
+    picker.classList.toggle('pf-showing-books', books);
+    picker.querySelector('#pf-show-books').setAttribute('aria-pressed', String(books));
+    picker.querySelector('#pf-show-entries').setAttribute('aria-pressed', String(!books));
+    if (books) {
+        renderWorldBookList();
+        if (opening) picker.querySelector('.pf-book-scroll').scrollTop = 0;
         return;
     }
+    if (picker.classList.contains('pf-entries-visited') && state.worldEntryCatalog.size) {
+        renderWorldEntryPicker();
+        return;
+    }
+    picker.classList.add('pf-entries-visited');
     state.worldEntrySearch = '';
     state.worldEntryFilter = 'all';
     state.worldEntryBookFilter = 'all';
@@ -2935,12 +3029,8 @@ async function openWorldEntryPicker() {
     state.overlay.querySelectorAll('[data-entry-filter]').forEach(button => {
         button.classList.toggle('is-active', button.dataset.entryFilter === 'all');
     });
-    picker.hidden = false;
     picker.classList.remove('pf-filters-open');
     state.overlay.querySelector('#pf-filter-toggle').setAttribute('aria-expanded', 'false');
-    state.panel.inert = false;
-    state.panel.classList.add('pf-picker-open');
-    picker.querySelector('#pf-close-entry-picker').focus({ preventScroll: true });
     renderWorldEntryPicker({ resetScroll: true });
     await loadWorldEntryCatalog({ force: true });
 }
@@ -2952,9 +3042,10 @@ function closeWorldEntryPicker() {
     state.panel?.classList.remove('pf-picker-open');
     if (state.panel) state.panel.inert = false;
     if (wasOpen && state.overlay.classList.contains('is-open')) {
-        state.overlay.querySelector('#pf-open-entry-picker')?.focus({ preventScroll: true });
+        const opener = document.getElementById(picker.dataset.opener);
+        (opener?.disabled ? state.overlay.querySelector('#pf-open-book-picker') : opener)?.focus({ preventScroll: true });
     }
-    updateWorldEntrySelectionSummary();
+    updateBookCount();
 }
 
 function promptCdata(value) {

@@ -77,6 +77,14 @@ assert.match(indexSource, /<document index=/);
 assert.match(indexSource, /<document_content>/);
 assert.match(indexSource, /normalizedEntries/);
 assert.match(indexSource, /pf-open-entry-picker/);
+assert.match(indexSource, /id="pf-open-book-picker"/);
+assert.doesNotMatch(indexSource, /<details[^>]+id="pf-book-details"/);
+assert.ok(indexSource.indexOf('id="pf-open-book-picker"') < indexSource.indexOf('id="pf-open-entry-picker"'));
+assert.match(indexSource, /id="pf-show-books"/);
+assert.match(indexSource, /id="pf-show-entries"/);
+assert.match(indexSource, /id="pf-book-search"/);
+assert.match(indexSource, /if \(folded && value !== 'pause'\) continue/);
+assert.match(indexSource, /if \(state\.worldEntryLoadPromise !== task\) return catalog/);
 assert.ok(
     indexSource.indexOf('id="pf-open-entry-picker"') < indexSource.indexOf('class="pf-card pf-api-card"'),
     'Worldbook entry selection must remain beside the detected worldbooks near the top of the modal',
