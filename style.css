@@ -1028,6 +1028,101 @@ html.pf-modal-open body {
     align-items: center;
 }
 
+.pf-result-actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+#pf-history {
+    box-sizing: border-box;
+    width: min(640px, 94vw);
+    height: min(760px, 88dvh);
+    max-width: 100vw;
+    max-height: 100dvh;
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--pf-border);
+    border-radius: 18px;
+    background: var(--pf-bg);
+    color: var(--pf-text);
+    box-shadow: var(--pf-shadow);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    overflow: hidden;
+}
+#pf-history[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+#pf-history::backdrop { background: rgb(0 0 0 / .5); }
+.pf-history-head, .pf-history-footer, .pf-history-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+}
+.pf-history-head, .pf-history-footer { padding: 14px 16px; }
+.pf-history-head h3 { margin: 0 0 2px; }
+#pf-history small { color: var(--pf-muted); font-size: 12px; line-height: 1.5; }
+#pf-history .pf-mini-button { flex: none; min-height: 42px; }
+.pf-history-footer { border-top: 1px solid var(--pf-border); }
+#pf-history-search { margin: 0 16px 10px; width: calc(100% - 32px); font-size: 16px; }
+#pf-history-list {
+    min-height: 0;
+    padding: 0 16px 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+.pf-history-row { border-bottom: 1px solid var(--pf-border); padding: 6px 0; }
+.pf-history-load {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 5px 10px;
+    min-width: 0;
+    padding: 10px;
+    font: inherit;
+    text-align: start;
+    background: transparent;
+    color: inherit;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.pf-history-load[aria-current="true"] { border-color: var(--pf-accent); }
+.pf-history-load:hover, .pf-history-load[aria-current="true"] { background: var(--pf-card); }
+.pf-history-load small, .pf-history-load span:not(.pf-history-action) {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    line-height: 1.5;
+}
+.pf-history-action { grid-area: 1 / 2; font-size: 14px; color: var(--pf-accent); }
+.pf-history-load span:not(.pf-history-action) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+@media (max-width: 760px), (max-height: 540px) {
+    #pf-history {
+        width: 100vw;
+        height: 100dvh;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        border: 0;
+        border-radius: 0;
+    }
+    .pf-history-head, .pf-history-footer { padding-block: 8px; }
+    .pf-result-head { flex-wrap: wrap; }
+    .pf-result-actions { width: 100%; }
+    .pf-result-actions button { flex: 1; width: auto; min-height: 44px; }
+    .pf-history-row { gap: 6px; }
+    #pf-history-list { padding-inline: 10px; }
+    #pf-open-history { padding-inline: 1px; white-space: nowrap; }
+}
+
 .pf-candidate-panel {
     margin-bottom: 12px;
     padding: 11px;

@@ -1,4 +1,14 @@
 import { initPersonaGroups } from './persona-groups.js';
+import {
+    HISTORY_LIMIT,
+    addHistoryResult,
+    currentHistoryRecord,
+    historyName,
+    initializeHistory,
+    matchHistory,
+    removeHistoryRecords,
+    selectHistoryRecord,
+} from './generation-history.js';
 
 import {
     LENGTH_PRESETS,
@@ -70,7 +80,7 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.12.2';
+const VERSION = '0.13.0';
 let personaGroups;
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
@@ -333,14 +343,11 @@ function ensureSettings() {
         floatingPosition: null,
         floatingSize: DEFAULT_FAB_SIZE,
         floatingIcon: '',
-        lastResult: '',
-        lastStructuredResult: null,
         lastMode: 'random',
         lastStyle: 'balanced',
         lastOutputFormat: 'natural',
         streamOutput: true,
         referenceGreeting: false,
-        lastSelectedCandidateIndex: 0,
         gender: 'random',
         species: 'random',
         speciesDetail: '',
@@ -359,7 +366,10 @@ function ensureSettings() {
     const current = root[SETTINGS_KEY] && typeof root[SETTINGS_KEY] === 'object'
         ? root[SETTINGS_KEY]
         : {};
-    const previousValue = JSON.stringify(current);
+    // Settings checks run on every control change. Avoid serializing the entire archive here.
+    const historyMigrated = initializeHistory(current);
+    const { generationHistory, ...preferences } = current;
+    const previousValue = JSON.stringify(preferences);
     const mergedSections = {
         ...defaults.sectionSelection,
         ...(current.sectionSelection && typeof current.sectionSelection === 'object' ? current.sectionSelection : {}),
@@ -367,7 +377,7 @@ function ensureSettings() {
     };
     const migrated = {
         ...defaults,
-        ...current,
+        ...preferences,
         floatingSize: clampFloatingSize(current.floatingSize ?? defaults.floatingSize),
         floatingIcon: typeof current.floatingIcon === 'string'
             && current.floatingIcon.startsWith('data:image/')
@@ -387,7 +397,7 @@ function ensureSettings() {
     // Remove retired settings from older installations.
     delete migrated.includeSummary;
     delete migrated.maxLoreChars;
-    const changed = previousValue !== JSON.stringify(migrated);
+    const changed = historyMigrated || previousValue !== JSON.stringify(migrated);
     // Keep the same object reference. Several UI operations read settings
     // again while handling one event; replacing the object here would make
     // the caller mutate a stale copy and silently lose its changes.
@@ -712,6 +722,7 @@ function createStaticUi() {
                 <button type="button" data-pf-jump="pf-template-area">模板</button>
                 <button type="button" data-pf-jump="pf-content-details">栏目</button>
                 <button type="button" data-pf-jump="pf-result-card">结果</button>
+                <button type="button" id="pf-open-history" aria-haspopup="dialog">历史</button>
             </nav>
             <div class="pf-scroll">
                 <div class="pf-source-layout" id="pf-source" tabindex="-1">
@@ -971,7 +982,10 @@ function createStaticUi() {
                             <h3>生成结果</h3>
                             <p id="pf-result-meta" aria-live="polite">生成完成后可直接一键复制。</p>
                         </div>
-                        <button type="button" class="pf-copy-button" id="pf-copy" disabled>⧉ 一键复制</button>
+                        <div class="pf-result-actions">
+                            <button type="button" class="pf-mini-button" id="pf-result-history" aria-haspopup="dialog">历史记录</button>
+                            <button type="button" class="pf-copy-button" id="pf-copy" disabled>⧉ 一键复制</button>
+                        </div>
                     </div>
                     <div class="pf-result-layout">
                     <div class="pf-result-reading">
@@ -1019,6 +1033,21 @@ function createStaticUi() {
                 <button class="pf-secondary-button pf-cancel-button" type="button" id="pf-cancel" hidden>停止生成</button>
                 <button class="pf-primary-button" type="button" id="pf-generate">✨ 生成人设</button>
             </footer>
+            <dialog id="pf-history" aria-labelledby="pf-history-title">
+                <header class="pf-history-head">
+                    <div>
+                        <h3 id="pf-history-title">生成历史</h3>
+                        <small id="pf-history-count" aria-live="polite"></small>
+                    </div>
+                    <button class="pf-icon-button" id="pf-history-close" type="button" aria-label="关闭历史记录" autofocus><span class="pf-close-glyph" aria-hidden="true"></span></button>
+                </header>
+                <input type="search" class="pf-compact-control" id="pf-history-search" placeholder="搜索人设名、别名或角色名" aria-label="搜索生成历史" autocomplete="off">
+                <div id="pf-history-list"></div>
+                <footer class="pf-history-footer">
+                    <small>自动保留最近 ${HISTORY_LIMIT} 条，载入不会替换酒馆里的 U。</small>
+                    <button class="pf-mini-button" type="button" id="pf-history-clear">清空历史</button>
+                </footer>
+            </dialog>
             <div class="pf-entry-picker" id="pf-entry-picker" role="dialog" aria-modal="true" aria-label="世界书读取范围" hidden>
                 <section class="pf-entry-picker-panel">
                     <header class="pf-entry-picker-head">
@@ -1626,10 +1655,13 @@ function setOutputFormat(format, persist = true) {
         button.setAttribute('aria-checked', String(active));
     });
     if (persist) {
-        ensureSettings().lastOutputFormat = valid;
+        const settings = ensureSettings();
+        settings.lastOutputFormat = valid;
+        const record = currentHistoryRecord(settings);
+        if (record?.result === state.structuredResult && state.structuredResult) record.format = valid;
         saveSettings();
+        renderCurrentResult();
     }
-    renderCurrentResult();
 }
 
 function syncControlsFromSettings() {
@@ -1666,6 +1698,7 @@ function syncControlsFromSettings() {
 
 function bindUiEvents() {
     const root = state.overlay;
+    bindHistoryUi(root);
     root.querySelector('#pf-filter-toggle').onclick = event => {
         const open = root.querySelector('#pf-entry-picker').classList.toggle('pf-filters-open');
         event.currentTarget.setAttribute('aria-expanded', String(open));
@@ -2177,19 +2210,7 @@ async function openPanel() {
     setMode(settings.lastMode || 'random');
     syncControlsFromSettings();
     renderSectionOptions();
-    state.resultView = 'persona';
-
-    if (settings.lastStructuredResult && typeof settings.lastStructuredResult === 'object') {
-        state.structuredResult = settings.lastStructuredResult;
-        state.selectedCandidateIndex = Math.min(
-            Number(settings.lastSelectedCandidateIndex) || 0,
-            Math.max(0, (state.structuredResult.candidates?.length || 1) - 1),
-        );
-        renderCurrentResult('上次生成结果');
-    } else {
-        const saved = String(settings.lastResult || '');
-        if (saved) setResult(saved, '上次生成结果');
-    }
+    if (!state.generating) displayHistoryRecord(currentHistoryRecord(settings), '上次查看的结果');
 
     state.overlay.classList.add('is-open');
     closeWorldEntryPicker();
@@ -2201,6 +2222,7 @@ async function openPanel() {
 
 function closePanel() {
     if (!state.overlay) return;
+    state.overlay.querySelector('#pf-history').close();
     state.overlay.classList.remove('is-open');
     state.overlay.setAttribute('aria-hidden', 'true');
     document.documentElement.classList.remove('pf-modal-open');
@@ -3864,9 +3886,7 @@ async function generatePersona() {
         if (lore.failures.length) notes.push(lore.failures.length + ' 个世界书读取失败');
 
         const settings = ensureSettings();
-        settings.lastStructuredResult = state.structuredResult;
-        settings.lastSelectedCandidateIndex = 0;
-        settings.lastResult = '';
+        addHistoryResult(settings, state.structuredResult, characterName);
         settings.lastMode = options.mode;
         if (options.mode !== 'refine') {
             settings.lastStyle = options.style;
@@ -3936,8 +3956,11 @@ async function rerollNames() {
         };
         state.selectedCandidateIndex = 0;
         const settings = ensureSettings();
-        settings.lastStructuredResult = state.structuredResult;
-        settings.lastSelectedCandidateIndex = 0;
+        const record = currentHistoryRecord(settings);
+        if (record) {
+            record.result = state.structuredResult;
+            record.index = 0;
+        }
         saveSettings();
         renderCurrentResult('已更换候选姓名');
     } catch (error) {
@@ -3971,9 +3994,139 @@ function selectCandidate(index) {
     if (!state.structuredResult?.candidates?.[index]) return;
     state.selectedCandidateIndex = index;
     const settings = ensureSettings();
-    settings.lastSelectedCandidateIndex = index;
+    const record = currentHistoryRecord(settings);
+    if (record) record.index = index;
     saveSettings();
     renderCurrentResult();
+}
+
+function displayHistoryRecord(record, meta = '已载入历史记录') {
+    const root = state.overlay;
+    state.structuredResult = record?.result ?? null;
+    state.selectedCandidateIndex = record?.index ?? 0;
+    state.resultView = 'persona';
+    root.querySelector('#pf-result').scrollTop = 0;
+    root.querySelector('#pf-comparison').replaceChildren();
+    if (state.structuredResult) {
+        setOutputFormat(record.format, false);
+        renderCurrentResult(meta);
+        return;
+    }
+    renderCandidateButtons();
+    root.querySelector('#pf-save-summary').textContent = '';
+    setResult(record?.text || '', record ? meta : '生成完成后可直接一键复制。');
+    root.querySelector('#pf-empty').textContent = '还没有生成内容。';
+    root.querySelector('#pf-copy').disabled = !record;
+    root.querySelector('#pf-regenerate').disabled = !record;
+    if (record?.text) root.querySelector('#pf-output-toolbar').hidden = true;
+}
+
+function bindHistoryUi(root) {
+    const dialog = root.querySelector('#pf-history');
+    const list = root.querySelector('#pf-history-list');
+    const search = root.querySelector('#pf-history-search');
+    const clear = root.querySelector('#pf-history-clear');
+    const previews = new Map();
+    const modes = { random: '随机生成', directed: '定向生成', refine: '优化当前 U' };
+    const dateFormat = new Intl.DateTimeFormat('zh-CN', {
+        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    });
+
+    function remove(record) {
+        const message = record
+            ? '删除「' + historyName(record) + '」这条生成记录？'
+            : '清空全部生成历史（包括未显示的记录）？此操作无法撤销，已保存到酒馆的 U 不受影响。';
+        if (!window.confirm(message)) return;
+        const settings = ensureSettings();
+        const active = currentHistoryRecord(settings);
+        const next = removeHistoryRecords(settings, record?.id ?? null);
+        saveSettings();
+        if (!record || active === record) displayHistoryRecord(next);
+        render();
+    }
+
+    function render() {
+        const settings = ensureSettings();
+        const history = settings.generationHistory;
+        const matches = history.filter(item => matchHistory(item, search.value));
+        root.querySelector('#pf-history-count').textContent = search.value.trim()
+            ? '匹配 ' + matches.length + ' / ' + history.length + ' 条' : '共 ' + history.length + ' 条';
+        clear.disabled = history.length === 0;
+        list.replaceChildren();
+        if (!matches.length) {
+            const empty = document.createElement('p');
+            empty.className = 'pf-muted';
+            empty.textContent = history.length ? '没有匹配的记录，试试其他名字。' : '成功生成或优化人设后，记录会自动保存在这里。';
+            list.append(empty);
+        }
+        for (const record of matches) {
+            const row = document.createElement('div');
+            row.className = 'pf-history-row';
+            const load = document.createElement('button');
+            load.type = 'button';
+            load.className = 'pf-history-load';
+            const name = document.createElement('strong');
+            name.textContent = historyName(record);
+            if (record.id === settings.activeHistoryId) load.setAttribute('aria-current', 'true');
+            const details = document.createElement('small');
+            const date = Date.parse(record.createdAt);
+            details.textContent = [
+                Number.isFinite(date) ? dateFormat.format(date) : '旧版记录',
+                record.character, modes[record.result?.options?.mode],
+                record.result && (record.format === 'yaml' ? 'YAML' : '自然语言'),
+            ].filter(Boolean).join(' · ');
+            const preview = document.createElement('span');
+            if (!previews.has(record.id)) {
+                const text = record.text || renderStructuredResult(record.result, record.index, 'natural');
+                previews.set(record.id, text.replace(/\s+/g, ' ').slice(0, 135));
+            }
+            preview.textContent = previews.get(record.id);
+            const action = document.createElement('span');
+            action.className = 'pf-history-action';
+            action.textContent = '载入';
+            load.append(name, details, preview, action);
+            load.onclick = () => {
+                selectHistoryRecord(settings, record.id);
+                saveSettings();
+                dialog.close();
+                displayHistoryRecord(record);
+                root.querySelector('#pf-result-card').focus({ preventScroll: true });
+                root.querySelector('#pf-result-card').scrollIntoView({ block: 'start' });
+            };
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'pf-mini-button';
+            del.textContent = '删除';
+            del.setAttribute('aria-label', '删除记录 ' + name.textContent);
+            del.onclick = () => remove(record);
+            row.append(load, del);
+            list.append(row);
+        }
+    }
+
+    function open() {
+        if (state.generating) return;
+        previews.clear();
+        search.value = '';
+        render();
+        dialog.showModal();
+        list.scrollTop = 0;
+    }
+    root.querySelector('#pf-open-history').onclick = open;
+    root.querySelector('#pf-result-history').onclick = open;
+    root.querySelector('#pf-history-close').onclick = () => dialog.close();
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+    dialog.addEventListener('close', () => {
+        if (dialog.open) return;
+        previews.clear();
+        search.value = '';
+        list.replaceChildren();
+    });
+    clear.onclick = () => remove(null);
+    search.oninput = () => {
+        render();
+        list.scrollTop = 0;
+    };
 }
 
 function getResultCandidateName() {
@@ -4223,6 +4376,8 @@ function renderCurrentResult(meta = '生成完成，可切换姓名和输出格�
 function setLoading(loading) {
     const root = state.overlay;
     if (!root) return;
+    root.querySelector('#pf-open-history').disabled = loading;
+    root.querySelector('#pf-result-history').disabled = loading;
     const generate = root.querySelector('#pf-generate');
     const regenerate = root.querySelector('#pf-regenerate');
     const copy = root.querySelector('#pf-copy');
