@@ -1,3 +1,5 @@
+import { initPersonaGroups } from './persona-groups.js';
+
 import {
     LENGTH_PRESETS,
     PERSONA_NAME_TOKEN,
@@ -67,7 +69,8 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.11.10';
+const VERSION = '0.12.0-beta.1';
+let personaGroups;
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
 const WORLD_ENTRY_PAGE_SIZE = 120;
@@ -1010,6 +1013,7 @@ function createStaticUi() {
                             <img width="48" height="48" alt="新 U 头像预览" id="pf-avatar-preview" src="${FAB_ICON_URL}">
                             <label class="pf-mini-button pf-avatar-upload">更换头像<input id="pf-persona-avatar" type="file" accept="image/png,image/jpeg,image/webp"></label>
                         </div>
+                        <button type="button" class="pf-mini-button" id="pf-save-groups" hidden>选择分组</button>
                         <small id="pf-save-summary"></small>
                         <button type="button" class="pf-primary-button" id="pf-save-persona">保存为新 U</button>
                     </aside>
@@ -1692,6 +1696,7 @@ function bindUiEvents() {
         const name = result.candidates[index]?.name;
         if (!name) return notify('warning', '请先选择候选姓名');
         const file = avatar.files[0];
+        const selectedGroups = personaGroups?.getDraft();
         const format = ensureSettings().lastOutputFormat || 'natural';
         const button = event.currentTarget;
         button.disabled = true;
@@ -1713,6 +1718,7 @@ function bindUiEvents() {
             const description = renderStructuredResult(result, index, format);
             (settings.personas ??= {})[saved.path] = name;
             (settings.persona_descriptions ??= {})[saved.path] = { description, position: 0, depth: 2, role: 0, lorebook: '' };
+            personaGroups?.assignNew(saved.path, selectedGroups);
             await ctx.saveSettingsDebounced();
             const { getUserAvatars } = await import('../../../personas.js');
             await getUserAvatars(true, saved.path);
@@ -4264,6 +4270,17 @@ export async function init() {
         }
         updateFloatingButton();
         bindContextEvents();
+        try {
+            personaGroups = initPersonaGroups({
+                host: await import('../../../personas.js'),
+                settings: ensureSettings(),
+                saveSettings, notify,
+                subscribe: (key, handler) => subscribeHostEvents(getContext(), [key], handler),
+                draftButton: state.overlay.querySelector('#pf-save-groups'),
+            });
+        } catch (error) {
+            console.warn('[Persona Forge] 酒馆人设分组初始化失败', error);
+        }
         await detectWorldBooks();
         console.info(`[${DISPLAY_NAME}] v${VERSION} loaded.`);
     } catch (error) {
