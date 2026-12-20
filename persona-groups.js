@@ -1,5 +1,5 @@
 // Membership uses SillyTavern's avatar IDs, never display names or list positions.
-const builtins = [['all', '全部'], ['ungrouped', '未分组'], ['favorites', '收藏'], ['recent', '最近使用']];
+const builtins = [['all', '全部'], ['ungrouped', '未分组'], ['favorites', '收藏'], ['recent', '最近']];
 const colors = ['#7b91db', '#45a58d', '#dc9261', '#bb80cb', '#d76e85'];
 const rowSelector = '.avatar-container[data-avatar-id]';
 
@@ -174,7 +174,7 @@ export function initPersonaGroups({ host, settings, saveSettings, notify, subscr
                 active = id;
                 for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab === chip));
                 refresh();
-            }, id === 'recent' ? '最近使用的 20 个人设，沿用酒馆排序' : name);
+            }, id === 'recent' ? '最近用过的 20 个人设，沿用酒馆排序' : name);
             if (color) chip.prepend(dot(color));
             chip.setAttribute('aria-pressed', String(active === id));
             tabs.append(chip);
