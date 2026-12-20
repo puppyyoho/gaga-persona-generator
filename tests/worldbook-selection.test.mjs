@@ -9,6 +9,7 @@ import {
     displayWorldInfoName,
     embeddedBookSourceKey,
     extractWorldBookEntries,
+    groupWorldEntryPages,
     migrateWorldEntrySelectionKeys,
     normalizeWorldInfoIds,
     normalizeWorldBookPayload,
@@ -218,3 +219,27 @@ externalCopy.entries[14].disable = true;
 externalCopy.entries[72].content += '更新';
 assert.notEqual(signatureOf(embeddedCopy), signatureOf(externalCopy));
 assert.equal(signatureOf({ entries: [] }), '');
+
+// A long first book must not displace later books or limit the selection scope.
+const bookRecords = (key, size) => {
+    const source = { key, label: '同名世界书' };
+    return Array.from({ length: size }, (_, index) => ({
+        source, entry: { entryId: String(index) }, selected: true,
+    }));
+};
+const records = [...bookRecords('world:A', 1000), ...bookRecords('embedded:B', 102)];
+const pages = new Map([['world:A', 3], ['embedded:B', 2]]);
+const folds = new Set(['world:A']);
+const grouped = groupWorldEntryPages(records, folds, pages, 50);
+assert.deepEqual(grouped.map(g => [g.source.key, g.folded, g.pageCount, g.entries.length]), [
+    ['world:A', true, 20, 0], ['embedded:B', false, 3, 50],
+]);
+assert.equal(grouped[1].entries[0].entry.entryId, '50');
+assert.equal(records.filter(r => r.selected).length, 1102);
+const unfolded = groupWorldEntryPages(records, new Set(), pages, 50);
+assert.equal(unfolded[0].entries[0].entry.entryId, '100');
+assert.deepEqual(unfolded[1], grouped[1]);
+const narrowed = groupWorldEntryPages(records.slice(0, 51), new Set(), pages, 50);
+assert.equal(narrowed[0].page, 2);
+assert.equal(narrowed[0].entries.length, 1);
+assert.deepEqual(groupWorldEntryPages([], folds, pages, 50), []);

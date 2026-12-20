@@ -54,6 +54,7 @@ import {
     displayWorldInfoName,
     embeddedBookSourceKey,
     extractWorldBookEntries,
+    groupWorldEntryPages,
     migrateWorldEntrySelectionKeys,
     normalizeWorldInfoIds,
     normalizeWorldBookPayload,
@@ -69,11 +70,11 @@ import {
 const EXTENSION_NAME = 'persona-forge';
 const DISPLAY_NAME = '嘎嘎人设生成器';
 const SETTINGS_KEY = 'personaForge';
-const VERSION = '0.12.0';
+const VERSION = '0.12.1';
 let personaGroups;
 const FAB_ICON_URL = new URL('./icon.png', import.meta.url).href;
 const DEFAULT_FAB_SIZE = 65;
-const WORLD_ENTRY_PAGE_SIZE = 120;
+const WORLD_ENTRY_PAGE_SIZE = 50;
 
 const state = {
     overlay: null,
@@ -92,7 +93,9 @@ const state = {
     worldEntrySearch: '',
     worldEntryFilter: 'all',
     worldEntryBookFilter: 'all',
-    worldEntryRenderLimit: WORLD_ENTRY_PAGE_SIZE,
+    worldEntryPages: new Map(),
+    worldEntrySearchPages: new Map(),
+    worldEntrySearchFolds: new Set(),
     loadingWorldEntries: false,
     worldEntryLoadPromise: null,
     lastContextSignature: '',
@@ -344,6 +347,7 @@ function ensureSettings() {
         sectionSelection: createDefaultSectionSelection(),
         customSectionPresets: [],
         worldEntrySelections: {},
+        collapsedWorldSources: [],
         pausedWorldSources: [],
         apiMode: 'tavern',
         independentApi: normalizeIndependentApiSettings(),
@@ -1056,7 +1060,8 @@ function createStaticUi() {
                     </div>
                     <div class="pf-entry-picker-list" id="pf-entry-picker-list"></div>
                     <footer class="pf-entry-picker-footer">
-                        <button class="pf-mini-button pf-entry-load-more" type="button" id="pf-entry-load-more" hidden>显示更多条目</button>
+                        <button class="pf-mini-button" type="button" id="pf-entry-collapse-all">全部折叠</button>
+                        <button class="pf-mini-button" type="button" id="pf-entry-expand-all">全部展开</button>
                         <button class="pf-primary-button pf-entry-picker-done" type="button" id="pf-finish-entry-picker">完成选择</button>
                     </footer>
                 </section>
@@ -1935,22 +1940,22 @@ function bindUiEvents() {
     });
     root.querySelector('#pf-entry-search')?.addEventListener('input', event => {
         state.worldEntrySearch = event.target.value;
-        state.worldEntryRenderLimit = WORLD_ENTRY_PAGE_SIZE;
-        renderWorldEntryPicker();
+        state.worldEntrySearchFolds.clear();
+        state.worldEntrySearchPages.clear();
+        renderWorldEntryPicker({ resetScroll: true });
     });
     root.querySelector('#pf-entry-book-filter')?.addEventListener('change', event => {
         state.worldEntryBookFilter = event.target.value || 'all';
-        state.worldEntryRenderLimit = WORLD_ENTRY_PAGE_SIZE;
-        renderWorldEntryPicker();
+        renderWorldEntryPicker({ resetScroll: true });
     });
     root.querySelectorAll('[data-entry-filter]').forEach(button => {
         button.addEventListener('click', () => {
             state.worldEntryFilter = button.dataset.entryFilter || 'all';
-            state.worldEntryRenderLimit = WORLD_ENTRY_PAGE_SIZE;
+            currentWorldEntryPages().clear();
             root.querySelectorAll('[data-entry-filter]').forEach(candidate => {
                 candidate.classList.toggle('is-active', candidate === button);
             });
-            renderWorldEntryPicker();
+            renderWorldEntryPicker({ resetScroll: true });
         });
     });
     root.querySelector('#pf-entry-select-filtered')?.addEventListener('click', () => {
@@ -1986,6 +1991,27 @@ function bindUiEvents() {
         updateWorldEntrySelectionSummary();
     });
     root.querySelector('#pf-entry-picker-list')?.addEventListener('click', event => {
+        const action = event.target.closest('[data-entry-toggle], [data-entry-page]');
+        if (action) {
+            const group = action.closest('.pf-entry-source');
+            const key = group.dataset.sourceKey;
+            if (action.hasAttribute('data-entry-toggle')) {
+                setWorldEntryFold([key], action.getAttribute('aria-expanded') === 'true');
+            } else {
+                currentWorldEntryPages().set(key, Number(action.dataset.entryPage));
+            }
+            // Keep a pinned heading in place when hundreds of rows disappear beneath it.
+            const list = event.currentTarget;
+            const offset = action.hasAttribute('data-entry-page') || group.classList.contains('is-folded') ? 0
+                : Math.max(0, group.getBoundingClientRect().top - list.getBoundingClientRect().top);
+            renderWorldEntryPicker();
+            const updated = [...list.children].find(item => item.dataset.sourceKey === key);
+            if (updated) {
+                list.scrollTop += updated.getBoundingClientRect().top - list.getBoundingClientRect().top - offset;
+                updated.querySelector('[data-entry-toggle]').focus({ preventScroll: true });
+            }
+            return;
+        }
         const button = event.target.closest('[data-entry-source-mode]');
         if (!button) return;
         const source = state.worldEntryCatalog.get(button.dataset.sourceKey);
@@ -2030,10 +2056,14 @@ function bindUiEvents() {
         }
         updateWorldEntrySelectionSummary();
     });
-    root.querySelector('#pf-entry-load-more')?.addEventListener('click', () => {
-        state.worldEntryRenderLimit += WORLD_ENTRY_PAGE_SIZE;
-        renderWorldEntryPicker();
-    });
+    for (const fold of [true, false]) {
+        const button = root.querySelector(fold ? '#pf-entry-collapse-all' : '#pf-entry-expand-all');
+        button.addEventListener('click', () => {
+            const groups = root.querySelectorAll('.pf-entry-source');
+            setWorldEntryFold([...groups].map(group => group.dataset.sourceKey), fold);
+            renderWorldEntryPicker({ resetScroll: true });
+        });
+    }
 }
 
 function setMode(mode) {
@@ -2309,7 +2339,9 @@ function selectedWorldSourceDescriptors() {
 function invalidateWorldEntryCatalog() {
     state.worldEntryCatalog = new Map();
     state.worldEntryBookFilter = 'all';
-    state.worldEntryRenderLimit = WORLD_ENTRY_PAGE_SIZE;
+    state.worldEntryPages.clear();
+    state.worldEntrySearchPages.clear();
+    state.worldEntrySearchFolds.clear();
     updateWorldEntrySelectionSummary();
 }
 
@@ -2520,10 +2552,10 @@ function getWorldEntrySelections() {
     return settings.worldEntrySelections;
 }
 
-function selectedEntryIdsForSource(source) {
-    if (ensureSettings().pausedWorldSources.includes(source.key)) return new Set();
+function selectedEntryIdsForSource(source, settings = ensureSettings()) {
+    if (settings.pausedWorldSources.includes(source.key)) return new Set();
     return new Set(
-        selectedWorldEntries(source.entries, source.key, getWorldEntrySelections())
+        selectedWorldEntries(source.entries, source.key, settings.worldEntrySelections)
             .map(entry => String(entry.entryId)),
     );
 }
@@ -2619,12 +2651,12 @@ function matchesWorldEntrySearch(entry, query) {
     return haystack.includes(query);
 }
 
-function filteredWorldEntryRecords({ ignoreSelectionFilter = false } = {}) {
+function filteredWorldEntryRecords({ ignoreSelectionFilter = false, selectedBySource } = {}) {
     const query = String(state.worldEntrySearch || '').trim().toLocaleLowerCase();
     const records = [];
     for (const source of state.worldEntryCatalog.values()) {
         if (state.worldEntryBookFilter !== 'all' && source.key !== state.worldEntryBookFilter) continue;
-        const selectedIds = selectedEntryIdsForSource(source);
+        const selectedIds = selectedBySource?.get(source.key) ?? selectedEntryIdsForSource(source);
         for (const entry of source.entries) {
             const selected = selectedIds.has(String(entry.entryId));
             if (!matchesWorldEntrySearch(entry, query)) continue;
@@ -2677,13 +2709,57 @@ function createWorldEntryBadge(text, className = '') {
     return badge;
 }
 
-function renderWorldEntryPicker() {
+function currentWorldEntryPages() {
+    return state.worldEntrySearch.trim() ? state.worldEntrySearchPages : state.worldEntryPages;
+}
+
+function currentWorldEntryFolds() {
+    return state.worldEntrySearch.trim()
+        ? state.worldEntrySearchFolds
+        : new Set(ensureSettings().collapsedWorldSources);
+}
+
+function setWorldEntryFold(keys, folded) {
+    const collapsed = currentWorldEntryFolds();
+    for (const key of keys) {
+        if (folded) collapsed.add(key);
+        else collapsed.delete(key);
+    }
+    // Search has its own temporary folds, including the two bulk actions.
+    if (!state.worldEntrySearch.trim()) {
+        ensureSettings().collapsedWorldSources = [...collapsed];
+        saveSettings();
+    }
+}
+
+function createWorldEntryPager(page, pageCount, compact = false) {
+    const pager = document.createElement('div');
+    pager.className = 'pf-entry-pages';
+    function pageButton(label, target) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'pf-mini-button';
+        button.dataset.entryPage = String(target);
+        button.disabled = target < 1 || target > pageCount;
+        button.setAttribute('aria-label', label);
+        button.textContent = compact ? (target < page ? '‹' : '›') : label;
+        return button;
+    }
+    const status = document.createElement('span');
+    status.textContent = compact ? page + '/' + pageCount : '第 ' + page + ' / ' + pageCount + ' 页';
+    pager.append(pageButton('上一页', page - 1), status, pageButton('下一页', page + 1));
+    return pager;
+}
+
+function renderWorldEntryPicker({ resetScroll = false } = {}) {
     const picker = state.overlay?.querySelector('#pf-entry-picker');
     const list = state.overlay?.querySelector('#pf-entry-picker-list');
     const meta = state.overlay?.querySelector('#pf-entry-picker-meta');
     const bookFilter = state.overlay?.querySelector('#pf-entry-book-filter');
-    const loadMore = state.overlay?.querySelector('#pf-entry-load-more');
-    if (!picker || picker.hidden || !list || !meta || !bookFilter || !loadMore) return;
+    const collapse = state.overlay?.querySelector('#pf-entry-collapse-all');
+    const expand = state.overlay?.querySelector('#pf-entry-expand-all');
+    if (!picker || picker.hidden || !list || !meta || !bookFilter || !collapse || !expand) return;
+    const scrollTop = resetScroll ? 0 : list.scrollTop;
 
     bookFilter.replaceChildren();
     const allOption = document.createElement('option');
@@ -2705,21 +2781,31 @@ function renderWorldEntryPicker() {
         loading.className = 'pf-entry-picker-empty';
         loading.textContent = '正在整理条目，请稍候。';
         list.appendChild(loading);
-        loadMore.hidden = true;
+        collapse.disabled = expand.disabled = true;
         return;
     }
 
-    const allRecords = filteredWorldEntryRecords();
-    const visibleRecords = allRecords.slice(0, state.worldEntryRenderLimit);
-    const totalEntries = [...state.worldEntryCatalog.values()]
-        .reduce((total, source) => total + source.entries.length, 0);
-    const selectedEntries = [...state.worldEntryCatalog.values()]
-        .reduce((total, source) => total + selectedEntryIdsForSource(source).size, 0);
+    // Reuse one selection snapshot for filtering, counts and visible checkboxes.
+    const settings = ensureSettings();
+    const selectedBySource = new Map();
+    let selectedEntries = 0;
+    let totalEntries = 0;
+    for (const source of state.worldEntryCatalog.values()) {
+        const ids = selectedEntryIdsForSource(source, settings);
+        selectedBySource.set(source.key, ids);
+        selectedEntries += ids.size;
+        totalEntries += source.entries.length;
+    }
+    const allRecords = filteredWorldEntryRecords({ selectedBySource });
+    const pages = currentWorldEntryPages();
+    const groups = groupWorldEntryPages(allRecords, currentWorldEntryFolds(), pages, WORLD_ENTRY_PAGE_SIZE);
+    collapse.disabled = !groups.some(group => !group.folded);
+    expand.disabled = !groups.some(group => group.folded);
     const failedSources = [...state.worldEntryCatalog.values()].filter(source => source.error);
     meta.textContent = `已选 ${selectedEntries}/${totalEntries} 条 · 当前筛选 ${allRecords.length} 条`
         + (failedSources.length ? ` · ${failedSources.length} 本读取失败` : '');
 
-    if (!visibleRecords.length) {
+    if (!groups.length) {
         const empty = document.createElement('div');
         empty.className = 'pf-entry-picker-empty';
         empty.textContent = failedSources.length
@@ -2729,32 +2815,44 @@ function renderWorldEntryPicker() {
                 : '没有可读取的世界书条目。';
         list.appendChild(empty);
     } else {
-        const grouped = new Map();
-        for (const record of visibleRecords) {
-            if (!grouped.has(record.source.key)) grouped.set(record.source.key, []);
-            grouped.get(record.source.key).push(record);
-        }
-        const selections = getWorldEntrySelections();
-        for (const [sourceKey, records] of grouped) {
-            const source = records[0].source;
-            const sourceSelectedCount = selectedEntryIdsForSource(source).size;
+        const selections = settings.worldEntrySelections;
+        const pausedSources = new Set(settings.pausedWorldSources);
+        for (const { source, entries: records, folded, page, pageCount } of groups) {
+            const sourceKey = source.key;
+            pages.set(sourceKey, page);
+            const sourceSelectedCount = selectedBySource.get(sourceKey).size;
             const mode = selections[sourceKey]?.mode === WORLD_ENTRY_MODE_CUSTOM
                 ? WORLD_ENTRY_MODE_CUSTOM
                 : WORLD_ENTRY_MODE_ALL;
             const group = document.createElement('section');
             group.className = 'pf-entry-source';
+            group.dataset.sourceKey = sourceKey;
+            group.classList.toggle('is-folded', folded);
 
             const head = document.createElement('div');
             head.className = 'pf-entry-source-head';
-            const title = document.createElement('div');
+            const title = document.createElement('button');
+            title.type = 'button';
+            title.className = 'pf-entry-source-toggle';
+            title.dataset.entryToggle = '';
+            title.setAttribute('aria-expanded', String(!folded));
+            title.title = folded ? '展开条目' : '折叠条目';
             const strong = document.createElement('strong');
             strong.textContent = (source.embedded ? '卡内内嵌 · ' : '外部世界书 · ') + source.label;
             const count = document.createElement('small');
             count.textContent = `${sourceSelectedCount}/${source.entries.length} 条`;
             title.append(strong, count);
+            head.appendChild(title);
+            group.appendChild(head);
+            list.appendChild(group);
+            const paused = pausedSources.has(sourceKey);
+            if (folded) {
+                if (paused) count.textContent += ' · 已停用';
+                continue;
+            }
+            if (pageCount > 1) head.appendChild(createWorldEntryPager(page, pageCount, true));
             const modes = document.createElement('div');
             modes.className = 'pf-entry-source-modes';
-            const paused = ensureSettings().pausedWorldSources.includes(sourceKey);
             for (const [value, label] of [[WORLD_ENTRY_MODE_ALL, '全部已启用'], [WORLD_ENTRY_MODE_CUSTOM, '自选'], ['pause', paused ? '恢复读取' : '整本停用']]) {
                 const button = document.createElement('button');
                 button.type = 'button';
@@ -2765,8 +2863,7 @@ function renderWorldEntryPicker() {
                 button.disabled = paused && value !== 'pause';
                 modes.appendChild(button);
             }
-            head.append(title, modes);
-            group.appendChild(head);
+            group.appendChild(modes);
 
             const entries = document.createElement('div');
             entries.className = 'pf-entry-source-list';
@@ -2798,14 +2895,10 @@ function renderWorldEntryPicker() {
                 entries.appendChild(label);
             }
             group.appendChild(entries);
-            list.appendChild(group);
+            if (pageCount > 1) group.appendChild(createWorldEntryPager(page, pageCount));
         }
     }
-
-    loadMore.hidden = allRecords.length <= visibleRecords.length;
-    if (!loadMore.hidden) {
-        loadMore.textContent = `再显示 ${Math.min(WORLD_ENTRY_PAGE_SIZE, allRecords.length - visibleRecords.length)} 条`;
-    }
+    list.scrollTop = scrollTop;
 }
 
 function applyWorldEntryBatch(records, checked) {
@@ -2820,7 +2913,6 @@ function applyWorldEntryBatch(records, checked) {
         for (const id of ids) checked ? selected.add(id) : selected.delete(id);
         setWorldEntrySelection(source, selected);
     }
-    state.worldEntryRenderLimit = WORLD_ENTRY_PAGE_SIZE;
     renderWorldEntryPicker();
     updateWorldEntrySelectionSummary();
 }
@@ -2835,7 +2927,9 @@ async function openWorldEntryPicker() {
     state.worldEntrySearch = '';
     state.worldEntryFilter = 'all';
     state.worldEntryBookFilter = 'all';
-    state.worldEntryRenderLimit = WORLD_ENTRY_PAGE_SIZE;
+    state.worldEntryPages.clear();
+    state.worldEntrySearchPages.clear();
+    state.worldEntrySearchFolds.clear();
     const search = state.overlay.querySelector('#pf-entry-search');
     if (search) search.value = '';
     state.overlay.querySelectorAll('[data-entry-filter]').forEach(button => {
@@ -2847,7 +2941,7 @@ async function openWorldEntryPicker() {
     state.panel.inert = false;
     state.panel.classList.add('pf-picker-open');
     picker.querySelector('#pf-close-entry-picker').focus({ preventScroll: true });
-    renderWorldEntryPicker();
+    renderWorldEntryPicker({ resetScroll: true });
     await loadWorldEntryCatalog({ force: true });
 }
 

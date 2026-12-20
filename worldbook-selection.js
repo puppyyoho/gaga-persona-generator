@@ -1,6 +1,26 @@
 export const WORLD_ENTRY_MODE_ALL = 'all';
 export const WORLD_ENTRY_MODE_CUSTOM = 'custom';
 
+// Pagination is presentation-only. Selection and bulk actions use all matching entries.
+export function groupWorldEntryPages(records, collapsed, pages, pageSize) {
+    const groups = new Map();
+    for (const record of records) {
+        const key = record.source.key;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(record);
+    }
+    return [...groups].map(([key, matches]) => {
+        const pageCount = Math.ceil(matches.length / pageSize);
+        const page = Math.min(pages.get(key) || 1, pageCount);
+        const folded = collapsed.has(key);
+        return {
+            source: matches[0].source,
+            folded, page, pageCount,
+            entries: folded ? [] : matches.slice((page - 1) * pageSize, page * pageSize),
+        };
+    });
+}
+
 function hasWorldInfoIdentity(value) {
     return value !== undefined && value !== null && String(value).trim().length > 0;
 }
